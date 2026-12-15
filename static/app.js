@@ -476,6 +476,15 @@ function closetCell(item, selectedIds) {
         rm.addEventListener("click", () => removeItem(item, cell));
         cell.appendChild(rm);
     }
+    if (item.slot === "one_piece" && item.cutout_url) {
+        const live = document.createElement("button");
+        live.type = "button";
+        live.className = "live-try";
+        live.textContent = "Try live";
+        live.setAttribute("aria-label", `Try live: ${item.name}`);
+        live.addEventListener("click", () => openMirror([item]));
+        cell.appendChild(live);
+    }
     return cell;
 }
 

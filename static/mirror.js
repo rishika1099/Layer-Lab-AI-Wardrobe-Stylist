@@ -94,6 +94,19 @@ async function openMirror(items) {
     const ctx = canvas.getContext("2d");
     const status = dialog.querySelector("#mirror-status");
     const warning = dialog.querySelector("#mirror-warning");
+    const controls = dialog.querySelector("#mesh-controls");
+    const enhanced = controls.querySelector("input");
+    const state = controls.querySelector("span");
+    const fitMessages = {
+        idle: "Research preview · 89 MiB model download on first use",
+        loading: "Live preview on. Loading 3D fit (89 MiB on first use)...",
+        waiting: "Step back to bring the full dress into view.",
+        active: "Live fit active",
+        unavailable: "Enhanced fit unavailable. Using the standard preview."
+    };
+    controls.hidden = true;
+    enhanced.checked = false;
+    state.textContent = fitMessages.idle;
     const solo = dialog.querySelector("#mirror-solo");
     const onlyDress = solo.querySelector("input");
     onlyDress.checked = false;
@@ -103,13 +116,33 @@ async function openMirror(items) {
     const { signal } = controller;
     const selected = items.filter(item => item.cutout_url)
         .sort((a, b) => mirrorOrder.indexOf(a.slot) - mirrorOrder.indexOf(b.slot));
-    let dress, tracker, frame, pose, lastTime = -1, layers = [];
+    let meshTracker, dress, tracker, frame, pose, lastTime = -1, layers = [];
+
+    enhanced.addEventListener("change", () => {
+        meshTracker?.close();
+        meshTracker = null;
+        state.textContent = fitMessages.idle;
+        if (enhanced.checked) {
+            try {
+                meshTracker = trackMesh(controls.dataset.worker, key => {
+                    state.textContent = fitMessages[key];
+                    if (key === "unavailable") enhanced.checked = false;
+                });
+            } catch {
+                enhanced.checked = false;
+                state.textContent = fitMessages.unavailable;
+            }
+        }
+    }, { signal });
 
     function stop() {
+        meshTracker?.close();
+        meshTracker = null;
         controller.abort();
         cancelAnimationFrame(frame);
         video.srcObject?.getTracks().forEach(track => track.stop());
         video.srcObject = null;
+        video.hidden = true;
         tracker?.close();
         tracker = null;
         dress?.close();
@@ -130,6 +163,7 @@ async function openMirror(items) {
         frame = requestAnimationFrame(render);
         if (video.readyState < 2 || video.currentTime === lastTime) return;
         lastTime = video.currentTime;
+        let detection;
         try {
             const w = video.videoWidth, h = video.videoHeight;
             if (canvas.width !== w || canvas.height !== h) {
@@ -137,17 +171,20 @@ async function openMirror(items) {
                 canvas.height = h;
                 pose = null;
             }
-            const raw = tracker.detectForVideo(video, now).landmarks[0];
+            detection = tracker.detectForVideo(video, now);
+            const raw = detection.landmarks[0];
             pose = smoothPose(raw, pose, w, h);
             ctx.setTransform(-1, 0, 0, 1, w, 0);
             ctx.drawImage(video, 0, 0, w, h);
+            const body = meshTracker?.update(video, pose);
             let count = 0;
             const active = onlyDress.checked ? layers.filter(layer => layer.slot === "one_piece") : layers;
             if (pose) for (const layer of active) {
                 const drawn = dress && layer.slot === "one_piece"
-                    ? dress.draw(ctx, pose, video) : drawLayer(ctx, pose, layer);
+                    ? dress.draw(ctx, pose, video, body) : drawLayer(ctx, pose, layer);
                 if (drawn) count++;
             }
+            video.hidden = true;
             canvas.hidden = false;
             save.disabled = !count;
             const message = count === active.length ? active.map(layer => layer.name).join(" · ")
@@ -155,6 +192,8 @@ async function openMirror(items) {
             if (status.textContent !== message) status.textContent = message;
         } catch {
             fail("Tracking stopped. Close the mirror and try again.");
+        } finally {
+            detection?.close?.();
         }
     }
 
@@ -190,6 +229,7 @@ async function openMirror(items) {
     try {
         await video.play();
         if (signal.aborted) return;
+        video.hidden = false;
         const loaded = await Promise.all(selected.map(item => loadLayer(item, signal).catch(() => null)));
         if (signal.aborted) return loaded.forEach(layer => layer?.image.close());
         layers = loaded.filter(Boolean);
@@ -203,6 +243,7 @@ async function openMirror(items) {
             const mesh = await createDress(garment).catch(() => null);
             if (signal.aborted) return mesh?.close();
             dress = mesh;
+            controls.hidden = !mesh || garment.id !== "dress-slip";
             solo.hidden = layers.length === 1;
             if (!mesh) {
                 warning.hidden = false;
@@ -213,6 +254,10 @@ async function openMirror(items) {
         const model = await createPoseTracker("VIDEO");
         if (signal.aborted) return model.close();
         tracker = model;
+        if (!controls.hidden) {
+            enhanced.checked = true;
+            enhanced.dispatchEvent(new Event("change"));
+        }
         frame = requestAnimationFrame(render);
     } catch {
         fail("The mirror couldn't load. Check your connection and reopen it.");

@@ -56,6 +56,7 @@ async function createDress(layer) {
             geo.computeVertexNormals();
         };
     }
+    const rig = layer.id === "dress-slip" ? rigSlip(THREE, scene, material) : null;
     const fabric = tube(72, 52, 0.24);
     const arms = [tube(20, 24, 0.06), tube(20, 24, 0.06)];
     const center = (a, b) => a.clone().lerp(b, 0.5);
@@ -69,7 +70,7 @@ async function createDress(layer) {
         return lerp(profile[i], profile[i + 1], THREE.MathUtils.smoothstep(index - i, 0, 1));
     }
 
-    function draw(ctx, pose, video) {
+    function draw(ctx, pose, video, body) {
         if (!pose[11].visible || !pose[12].visible) return false;
         const { width, height } = ctx.canvas;
         if (renderer.domElement.width !== width || renderer.domElement.height !== height) {
@@ -79,6 +80,13 @@ async function createDress(layer) {
             camera.top = 0;
             camera.updateProjectionMatrix();
         }
+        if (rig && body && rig.fit(body, pose)) {
+            parts.forEach(mesh => { mesh.visible = false; });
+            renderer.render(scene, camera);
+            ctx.drawImage(renderer.domElement, 0, 0);
+            return true;
+        }
+        rig?.show(false);
         const p = pose.map(v => new Vector3(v.x, v.y, -v.z));
         const shoulder = center(p[11], p[12]);
         const axis = p[11].clone().sub(p[12]);
@@ -174,6 +182,7 @@ async function createDress(layer) {
     return {
         draw,
         close() {
+            rig?.close();
             for (const part of parts) part.geometry.dispose();
             texture.dispose();
             material.dispose();

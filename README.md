@@ -87,9 +87,25 @@ metal, and adds a bag and belt. The last line comes from About you.
 
 ### Live mirror
 
-Choose an outfit in **Your layers**, then select **Live mirror** and allow camera access.
+Open **Dresses** in the demo closet and tap **Try live** on the black satin slip dress.
+Allow camera access. You can also choose an outfit in **Your layers** and select **Live mirror**.
 Use HTTPS or localhost. Step back until all the pieces appear. **Save snapshot** downloads
 the mirrored view as a PNG. Close the dialog or press Escape to stop the camera.
+
+The black satin slip dress automatically starts **Enhanced 3D fit**. The camera stays live
+during the first model download (about 89 MiB plus ONNX Runtime). The browser caches the
+models when possible. Once **Live fit active** appears, a worker estimates a new mesh from
+each available frame while MediaPipe keeps the dress moving between estimates. Turn off
+the checkbox for the lighter preview. The lighter mode also runs during tracking loss or
+if the download fails. Other dresses use the lighter mode.
+
+This research prototype uses [InstantHMR nano](https://github.com/Naturalpad-studio/InstantHMR)
+and [MHR model files](https://huggingface.co/momolesang/InstantHMR) under the authors'
+[model terms](https://github.com/Naturalpad-studio/InstantHMR#licence), including the
+noncommercial restriction on nano. The app downloads the graphs directly from Hugging Face
+and verifies their hashes. Only model files are cached. A custom nine-bone Three.js rig
+fits the slip dress to sampled mesh cross sections and tests depth near tracked arms.
+It estimates the appearance of the garment. It cannot predict size or simulate fabric physics.
 
 MediaPipe tracks motion in the browser. Dresses use a Three.js mesh with a fabric texture
 from the closet photo. The mesh turns with the pose and estimates the sides and back.
@@ -123,7 +139,7 @@ those cutouts in your session. The 50 demo cutouts were generated offline with
     dress for a named place.
   - Jewelry, bags and belts (`tools/accessorize.py`): 12 new demo pieces and photos, and every
     outfit finished to suit the occasion.
-  - Live mirror with 3D dresses, local camera tracking, garment cutouts, snapshots and browser tests.
+  - Live mirror with InstantHMR camera fitting, 3D dresses, local camera tracking, garment cutouts, snapshots and browser tests.
   - Your photo's background swapped for plain white before try-on.
   - **See it on me** on every product card: try a piece on before buying, in a whole outfit
     built around what it goes with (`try_on_outfit` with `product_ids`), so the preview never
@@ -257,7 +273,7 @@ The animated sky ports the WebGL shader from [Originkit](https://www.originkit.d
 The full plan, mapped to the grading rubric with the latest live results, is in [TESTING.md](TESTING.md).
 
 - `uv run pytest`: offline checks of the warmth model (including the ISO 7730 PMV reference values) and the outfit builder.
-- For the mirror smoke test, start `uv run uvicorn app:app --port 8765`. With Playwright Chromium installed, run `uv run --no-project --with playwright==1.58.0 python scripts/smoke_mirror.py`. It uses a fake camera and refreshes the screenshot from the demo photo.
+- For the mirror smoke test, start `uv run uvicorn app:app --port 8765`. With Playwright Chromium installed, run `uv run --no-project --with playwright==1.58.0 python scripts/smoke_mirror.py`. It checks live movement using a simulated camera, downloads the real models and refreshes the sample screenshots.
 - `uv run python evals/tool_calls.py`: 20 real prompts through the agent, checking it calls the right tools in the right order (needs Gemini credentials).
 
 ## Security

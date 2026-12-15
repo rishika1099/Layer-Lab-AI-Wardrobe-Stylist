@@ -34,7 +34,7 @@ def smoke():
             renderOutfit();
         }""")
         writes = []
-        page.on("request", lambda r: writes.append(r.url) if r.method != "GET" else None)
+        page.context.on("request", lambda r: writes.append(r.url) if r.method != "GET" else None)
         # Chromium's test pattern has no pose. Exercise it first, then stream the demo photo.
         page.locator("#mirror-open").click()
         expect(page.locator("#mirror canvas")).to_be_visible(timeout=60000)
@@ -51,7 +51,10 @@ def smoke():
             source.height = 1024;
             const paint = () => {
                 const crop = window.closeView ? [185, 70, 395, 530] : [0, 0, 765, 1024];
-                source.getContext("2d").drawImage(img, ...crop, 0, 0, 765, 1024);
+                const ctx = source.getContext("2d");
+                ctx.fillStyle = "#ccc";
+                ctx.fillRect(0, 0, source.width, source.height);
+                ctx.drawImage(img, ...crop, window.shiftX || 0, 0, 765, 1024);
             };
             setInterval(paint, 80);
             navigator.mediaDevices.getUserMedia = async () => source.captureStream(12);
@@ -67,6 +70,26 @@ def smoke():
         track = page.evaluate_handle("document.querySelector('#mirror video').srcObject.getVideoTracks()[0]")
         page.keyboard.press("Escape")
         page.wait_for_function("track => track.readyState === 'ended'", arg=track)
+        # Use the closet button and a moving camera source. At this height the
+        # sample background is grey and the flared hem is dark.
+        page.get_by_role("button", name="Try live: Black satin slip dress").click()
+        expect(save).to_be_enabled(timeout=30000)
+        expect(page.locator("#mesh-state")).to_have_text("Live fit active", timeout=180000)
+        page.evaluate("""() => {
+            window.hem = () => {
+                const c = document.querySelector("#mirror canvas");
+                return c.getContext("2d").getImageData(220, 775, 1, 1).data[0];
+            };
+        }""")
+        page.wait_for_function("hem() > 125")
+        dialog.screenshot(path="docs/screenshots/mirror-dress.png")
+        page.evaluate("window.shiftX = 110")
+        page.wait_for_function("hem() < 85", timeout=5000)
+        expect(page.locator("#mesh-state")).to_have_text("Live fit active")
+        page.evaluate("window.shiftX = 0")
+        page.wait_for_function("hem() > 125", timeout=5000)
+        dialog.get_by_text("Close").click()
+        page.wait_for_function("document.querySelector('#mirror video').srcObject === null")
         for style in ("slip", "knit", "burgundy"):
             page.evaluate("""style => {
                 const dress = closetItems.find(item => item.id === "dress-" + style);
@@ -78,7 +101,7 @@ def smoke():
             expect(save).to_be_enabled(timeout=30000)
             expect(page.locator("#mirror-status")).to_contain_text("dress")
             if style == "slip":
-                dialog.screenshot(path="docs/screenshots/mirror-dress.png")
+                page.locator("#mesh-fit").uncheck()
                 page.evaluate("window.closeView = true")
                 page.wait_for_function("""() => {
                     const c = document.querySelector('#mirror canvas');
