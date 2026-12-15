@@ -23,7 +23,7 @@ def before(calls, first, second):
 
 def segment_has(calls, key, value):
     return any(
-        seg.get(key) == value
+        isinstance(seg, dict) and seg.get(key) == value
         for c in calls if c["name"] == "plan_day_warmth"
         for seg in c["args"].get("segments", [])
     )
