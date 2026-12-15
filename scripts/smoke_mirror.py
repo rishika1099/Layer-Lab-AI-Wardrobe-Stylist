@@ -3,6 +3,8 @@
 uv run --no-project --with playwright==1.58.0 python scripts/smoke_mirror.py
 """
 
+from pathlib import Path
+
 from playwright.sync_api import expect, sync_playwright
 
 URL = "http://127.0.0.1:8765"
@@ -20,7 +22,20 @@ def smoke():
             localStorage.setItem("layerlab-about-seen", "1");
             localStorage.setItem("layerlab-session", "{sid}");
         """)
-        page.on("pageerror", lambda e: print(e))
+        errors = []
+        page.on("pageerror", lambda e: errors.append(str(e)))
+        page.add_init_script("""
+            window.Worker = class extends Worker {
+                constructor(...args) {
+                    super(...args);
+                    if (String(args[0]).includes("hmr-worker")) {
+                        this.addEventListener("message", ({data}) => {
+                            if (data.neutral) window.testTemplate = data;
+                        });
+                    }
+                }
+            };
+        """)
         page.on("requestfailed", lambda r: print(r.url, r.failure))
         page.goto(URL, wait_until="domcontentloaded")
         page.wait_for_function("typeof closetItems !== 'undefined' && closetItems.length > 0")
@@ -63,6 +78,10 @@ def smoke():
         save = page.locator("#mirror-save")
         expect(save).to_be_enabled(timeout=60000)
         dialog = page.locator("#mirror")
+        expect(page.locator("#mirror-title")).to_contain_text("3D top")
+        expect(page.locator("#mesh-state")).to_have_text("Live fit active", timeout=180000)
+        check = Path(__file__).with_name("check_shirt.js").read_text()
+        print("Shirt geometry in pixels", page.evaluate("() => (" + check + ")(window.testTemplate)"))
         dialog.screenshot(path="docs/screenshots/live-mirror.png")
         with page.expect_download() as download:
             save.click()
@@ -70,6 +89,30 @@ def smoke():
         track = page.evaluate_handle("document.querySelector('#mirror video').srcObject.getVideoTracks()[0]")
         page.keyboard.press("Escape")
         page.wait_for_function("track => track.readyState === 'ended'", arg=track)
+        page.get_by_role("button", name="Try live: Breton striped long-sleeve").click()
+        expect(page.locator("#mesh-state")).to_have_text("Live fit active", timeout=60000)
+        page.evaluate("window.closeView = true")
+        # A strip outside the full view should now contain the dark stripes.
+        page.wait_for_function("""() => {
+            const c = document.querySelector("#mirror canvas");
+            const column = c.getContext("2d").getImageData(210, 525, 1, 210).data;
+            let transitions = 0;
+            for (let i=4; i<column.length; i+=4) {
+                if (column[i-4] > 120 && column[i] <= 120) transitions++;
+            }
+            return transitions >= 3;
+        }""", timeout=10000)
+        expect(page.locator("#mesh-state")).to_have_text("Live fit active")
+        # Wait for the hem to follow the camera zoom too, beyond the old silhouette.
+        page.wait_for_function("""() => {
+            const c = document.querySelector("#mirror canvas");
+            const strip = c.getContext("2d").getImageData(378, 868, 1, 44).data;
+            return strip.some((value, i) => i % 4 === 0 && value > 180);
+        }""", timeout=10000)
+        dialog.screenshot(path="docs/screenshots/mirror-shirt.png")
+        page.evaluate("window.closeView = false")
+        dialog.get_by_text("Close").click()
+        page.wait_for_function("document.querySelector('#mirror video').srcObject === null")
         # Use the closet button and a moving camera source. At this height the
         # sample background is grey and the flared hem is dark.
         page.get_by_role("button", name="Try live: Black satin slip dress").click()
@@ -119,6 +162,7 @@ def smoke():
         expect(page.locator("#mirror-status")).to_contain_text("Camera access is off")
         expect(save).to_be_disabled()
         assert not writes, writes
+        assert not errors, errors
         browser.close()
 
 

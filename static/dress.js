@@ -1,8 +1,10 @@
-// A dress is a stack of elliptical cross sections. Camera pixels are world
+// The lightweight preview uses elliptical cross sections. Camera pixels are world
 // units, with positive Z toward the viewer. MediaPipe uses the opposite Z.
-async function createDress(layer) {
+async function createGarment(layer) {
     const THREE = await import("https://cdn.jsdelivr.net/npm/three@0.180.0/build/three.module.min.js");
     const { Vector3, MathUtils: { clamp, lerp } } = THREE;
+    const topLayer = isShirt(layer);
+    const sleeve = topLayer ? sleeveLength(layer.garment_type) : 2;
     const satin = layer.garment_type === "dress_thin";
     const mini = layer.id === "dress-burgundy";
     const renderer = new THREE.WebGLRenderer({ alpha: true, antialias: true });
@@ -56,7 +58,8 @@ async function createDress(layer) {
             geo.computeVertexNormals();
         };
     }
-    const rig = layer.id === "dress-slip" ? rigSlip(THREE, scene, material) : null;
+    const rig = topLayer ? rigShirt(THREE, scene, material, layer)
+        : layer.id === "dress-slip" ? rigSlip(THREE, scene, material) : null;
     const fabric = tube(72, 52, 0.24);
     const arms = [tube(20, 24, 0.06), tube(20, 24, 0.06)];
     const center = (a, b) => a.clone().lerp(b, 0.5);
@@ -101,7 +104,7 @@ async function createDress(layer) {
         leg.y = clamp(leg.y, span * 0.9, span * 1.55);
         leg.x *= 0.55;
         leg.z *= 0.4;
-        const length = mini ? 0.77 : 1.42;
+        const length = topLayer ? (layer.garment_type === "wool_coat" ? 0.48 : 0.07) : mini ? 0.77 : 1.42;
         function ring(t, angle) {
             const s = Math.sin(angle), c = Math.cos(angle);
             const u = Math.min(t, 1);
@@ -118,7 +121,7 @@ async function createDress(layer) {
             pos.y += span * (neckline * Math.max(0, 1 - t * 3) + folds * 0.45);
             return pos;
         }
-        fabric((v, angle) => ring(2 * v, angle));
+        fabric((v, angle) => ring((topLayer ? 1.05 : 2) * v, angle));
 
         for (const i of [0, 1]) {
             const sign = i ? -1 : 1;
@@ -135,21 +138,21 @@ async function createDress(layer) {
                 });
             } else {
                 const elbow = 13 + i, wrist = 15 + i;
-                if (!pose[elbow].visible) {
+                if (!sleeve || !pose[elbow].visible) {
                     arms[i](null);
                     continue;
                 }
                 const top = p[11 + i].clone();
                 top.y -= span * 0.18;
-                const path = [top, p[elbow]];
-                if (pose[wrist].visible) path.push(p[wrist]);
+                const path = [top, top.clone().lerp(p[elbow], Math.min(sleeve, 1))];
+                if (sleeve > 1 && pose[wrist].visible) path.push(p[wrist]);
                 const curve = new THREE.CatmullRomCurve3(path);
                 arms[i]((t, a) => {
                     const tangent = curve.getTangent(t);
                     const across = new Vector3(tangent.y, -tangent.x, 0).normalize();
                     const depth = across.clone().cross(tangent);
                     const cap = 0.25 + 0.75 * Math.sqrt(Math.min(1, t * 8));
-                    const size = span * lerp(0.22, 0.095, t) * cap;
+                    const size = span * lerp(0.22, sleeve < 1 ? 0.19 : 0.095, t) * cap;
                     return curve.getPoint(t).addScaledVector(across, size * Math.sin(a))
                         .addScaledVector(depth, size * Math.cos(a));
                 });

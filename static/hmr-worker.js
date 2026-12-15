@@ -41,7 +41,14 @@ async function init() {
     const faces = new Uint32Array(Uint8Array.from(atob(encoded), c => c.charCodeAt(0)).buffer);
     if (!faces.length || faces.length % 3 || faces.some(v => v >= 18439)) throw new Error("Invalid topology");
     body = await ort.InferenceSession.create(mesh, options);
-    postMessage({ faces }, [faces.buffer]);
+    // The neutral A-pose supplies stable garment coordinates without
+    // distributing model-derived geometry in the app.
+    const rest = await body.run({
+        mhr_params: new ort.Tensor("float32", new Float32Array(204), [1, 204]),
+        shape_params: new ort.Tensor("float32", new Float32Array(45), [1, 45])
+    });
+    const neutral = rest.vertices.data, restJoints = rest.joints_3d.data;
+    postMessage({ faces, neutral, restJoints }, [faces.buffer, neutral.buffer, restJoints.buffer]);
 }
 
 async function predict({ pixels, cliff }) {

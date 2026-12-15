@@ -1,6 +1,10 @@
 // All camera pixels stay in this canvas. Only closet images and pose assets are fetched.
 const mirrorOrder = ["bottom", "shoes", "base_top", "mid_top", "one_piece", "neck", "outer", "head"];
 
+function isShirt(item) {
+    return ["base_top", "mid_top", "outer"].includes(item.slot);
+}
+
 async function loadLayer(item, signal) {
     const response = await fetch(item.cutout_url, { signal });
     if (!response.ok) throw new Error("Missing layer");
@@ -11,7 +15,10 @@ async function loadLayer(item, signal) {
 function smoothPose(raw, last, width, height) {
     return raw?.map(({ x, y, z, visibility }, i) => {
         const old = last?.[i];
-        const blend = (value, key) => old?.visible ? 0.42 * value + 0.58 * old[key] : value;
+        // Smooth small jitter but catch up promptly when the camera distance changes.
+        const moving = old?.visible && Math.hypot(x * width - old.x, y * height - old.y) > height * 0.045;
+        const gain = moving ? 0.87 : 0.42;
+        const blend = (value, key) => old?.visible ? gain * value + (1 - gain) * old[key] : value;
         return { x: blend(x * width, "x"), y: blend(y * height, "y"),
             z: blend(z * width, "z"), visible: visibility >= 0.5 };
     });
@@ -100,13 +107,17 @@ async function openMirror(items) {
     const fitMessages = {
         idle: "Research preview · 89 MiB model download on first use",
         loading: "Live preview on. Loading 3D fit (89 MiB on first use)...",
-        waiting: "Step back to bring the full dress into view.",
+        waiting: "Move into view for live tracking.",
         active: "Live fit active",
         unavailable: "Enhanced fit unavailable. Using the standard preview."
     };
     controls.hidden = true;
     enhanced.checked = false;
     state.textContent = fitMessages.idle;
+    const tops = dialog.querySelector("#mirror-tops");
+    const picker = tops.querySelector("select");
+    tops.hidden = true;
+    picker.replaceChildren();
     const solo = dialog.querySelector("#mirror-solo");
     const onlyDress = solo.querySelector("input");
     onlyDress.checked = false;
@@ -116,7 +127,7 @@ async function openMirror(items) {
     const { signal } = controller;
     const selected = items.filter(item => item.cutout_url)
         .sort((a, b) => mirrorOrder.indexOf(a.slot) - mirrorOrder.indexOf(b.slot));
-    let meshTracker, dress, tracker, frame, pose, lastTime = -1, layers = [];
+    let meshTracker, dress, shirt, topLayer, tracker, frame, pose, lastTime = -1, layers = [];
 
     enhanced.addEventListener("change", () => {
         meshTracker?.close();
@@ -127,7 +138,7 @@ async function openMirror(items) {
                 meshTracker = trackMesh(controls.dataset.worker, key => {
                     state.textContent = fitMessages[key];
                     if (key === "unavailable") enhanced.checked = false;
-                });
+                }, !!topLayer);
             } catch {
                 enhanced.checked = false;
                 state.textContent = fitMessages.unavailable;
@@ -145,6 +156,8 @@ async function openMirror(items) {
         video.hidden = true;
         tracker?.close();
         tracker = null;
+        shirt?.close();
+        shirt = null;
         dress?.close();
         dress = null;
         layers.forEach(layer => layer.image.close());
@@ -178,16 +191,19 @@ async function openMirror(items) {
             ctx.drawImage(video, 0, 0, w, h);
             const body = meshTracker?.update(video, pose);
             let count = 0;
-            const active = onlyDress.checked ? layers.filter(layer => layer.slot === "one_piece") : layers;
+            const active = layers.filter(layer => onlyDress.checked
+                ? layer.slot === "one_piece" : !isShirt(layer) || layer === topLayer);
             if (pose) for (const layer of active) {
-                const drawn = dress && layer.slot === "one_piece"
-                    ? dress.draw(ctx, pose, video, body) : drawLayer(ctx, pose, layer);
+                const renderer = layer === topLayer ? shirt : layer.slot === "one_piece" ? dress : null;
+                const drawn = renderer ? renderer.draw(ctx, pose, video, body) : drawLayer(ctx, pose, layer);
                 if (drawn) count++;
             }
             video.hidden = true;
             canvas.hidden = false;
             save.disabled = !count;
             const message = count === active.length ? active.map(layer => layer.name).join(" · ")
+                : shirt && !onlyDress.checked && pose?.[11].visible && pose?.[12].visible
+                    ? topLayer.name + " · Step back to see the remaining pieces."
                 : "Step back and face the camera to bring all the layers into view.";
             if (status.textContent !== message) status.textContent = message;
         } catch {
@@ -240,7 +256,7 @@ async function openMirror(items) {
         }
         const garment = layers.find(layer => layer.slot === "one_piece");
         if (garment) {
-            const mesh = await createDress(garment).catch(() => null);
+            const mesh = await createGarment(garment).catch(() => null);
             if (signal.aborted) return mesh?.close();
             dress = mesh;
             controls.hidden = !mesh || garment.id !== "dress-slip";
@@ -250,7 +266,29 @@ async function openMirror(items) {
                 warning.textContent = "3D unavailable. Showing the 2D preview.";
             }
         }
-        dialog.querySelector("h2").textContent = dress ? "Live mirror · 3D dress" : "Live mirror";
+        const choices = layers.filter(isShirt);
+        if (choices.length) {
+            for (const layer of choices) picker.add(new Option(layer.name, layer.id));
+            picker.selectedIndex = choices.length - 1;
+            tops.hidden = choices.length < 2;
+            async function changeTop() {
+                const choice = choices[picker.selectedIndex];
+                const next = await createGarment(choice).catch(() => null);
+                if (signal.aborted || picker.value !== choice.id) return next?.close();
+                shirt?.close();
+                topLayer = choice;
+                shirt = next;
+                if (!shirt) {
+                    warning.hidden = false;
+                    warning.textContent = "3D unavailable. Showing a flat preview.";
+                }
+            }
+            picker.addEventListener("change", changeTop, { signal });
+            await changeTop();
+            if (signal.aborted) return;
+            controls.hidden = !shirt && controls.hidden;
+        }
+        dialog.querySelector("h2").textContent = shirt ? "Live mirror · 3D top" : dress ? "Live mirror · 3D dress" : "Live mirror";
         const model = await createPoseTracker("VIDEO");
         if (signal.aborted) return model.close();
         tracker = model;

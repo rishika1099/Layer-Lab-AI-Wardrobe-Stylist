@@ -1,11 +1,11 @@
 // The preview continues while one crop at a time goes to
 // the worker. MediaPipe locates the person, InstantHMR reconstructs the mesh.
-function trackMesh(url, onStatus) {
+function trackMesh(url, onStatus, upperBody) {
     const worker = new Worker(url, { type: "module" });
     const crop = document.createElement("canvas");
     crop.width = crop.height = 288;
     const ctx = crop.getContext("2d", { willReadFrequently: true });
-    let ready = false, busy = false, faces, latest, pending, epoch = 0;
+    let ready = false, busy = false, template, latest, pending, epoch = 0;
     let tracked = false, lastStatus;
     function status(s) {
         if (lastStatus !== s) onStatus(s);
@@ -21,7 +21,7 @@ function trackMesh(url, onStatus) {
     worker.onmessage = ({ data }) => {
         if (data.error) return fail();
         if (data.faces) {
-            faces = data.faces;
+            template = data;
             ready = true;
             status("waiting");
             return;
@@ -33,7 +33,7 @@ function trackMesh(url, onStatus) {
             status("waiting");
             return;
         }
-        latest = { ...data, ...pending, faces, time: performance.now() };
+        latest = { ...data, ...pending, ...template, time: performance.now() };
         status("active");
     };
     worker.postMessage({ init: true });
@@ -41,7 +41,7 @@ function trackMesh(url, onStatus) {
     function update(video, pose) {
         if (!ready) return null;
         const w = video.videoWidth, h = video.videoHeight;
-        const visible = pose && [11, 12, 23, 24].every(i => pose[i].visible);
+        const visible = pose && (upperBody ? [11, 12] : [11, 12, 23, 24]).every(i => pose[i].visible);
         if (!visible || (latest && (latest.w !== w || latest.h !== h))) {
             if (tracked) epoch++;
             tracked = false;

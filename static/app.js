@@ -476,7 +476,7 @@ function closetCell(item, selectedIds) {
         rm.addEventListener("click", () => removeItem(item, cell));
         cell.appendChild(rm);
     }
-    if (item.slot === "one_piece" && item.cutout_url) {
+    if ((item.slot === "one_piece" || isShirt(item)) && item.cutout_url) {
         const live = document.createElement("button");
         live.type = "button";
         live.className = "live-try";

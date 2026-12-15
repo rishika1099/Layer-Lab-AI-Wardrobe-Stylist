@@ -87,17 +87,26 @@ metal, and adds a bag and belt. The last line comes from About you.
 
 ### Live mirror
 
-Open **Dresses** in the demo closet and tap **Try live** on the black satin slip dress.
+Tap **Try live** on the Breton striped long-sleeve or another top or dress in the closet.
 Allow camera access. You can also choose an outfit in **Your layers** and select **Live mirror**.
 Use HTTPS or localhost. Step back until all the pieces appear. **Save snapshot** downloads
 the mirrored view as a PNG. Close the dialog or press Escape to stop the camera.
 
-The black satin slip dress automatically starts **Enhanced 3D fit**. The camera stays live
+Tops, jackets and the black satin slip dress automatically start **Enhanced 3D fit**. The camera stays live
 during the first model download (about 89 MiB plus ONNX Runtime). The browser caches the
 models when possible. Once **Live fit active** appears, a worker estimates a new mesh from
-each available frame while MediaPipe keeps the dress moving between estimates. Turn off
+one camera frame at a time while MediaPipe tracks movement between estimates. Turn off
 the checkbox for the lighter preview. The lighter mode also runs during tracking loss or
 if the download fails. Other dresses use the lighter mode.
+
+For layered outfits the mirror starts with the outermost top. Use the dropdown to switch
+between pieces. The shirt template follows the InstantHMR surface, including the sleeves,
+with local contact constraints and stretch and bend constraints adapted from
+[Matthias Müller's cloth example](https://github.com/matthias-research/pages/blob/master/tenMinutePhysics/14-cloth.html).
+The shirt uses the central fabric from the garment photo. Open jackets, complex patterns
+and loose silhouettes are approximate. Fast movement can briefly misalign the cuffs.
+
+![Breton shirt on a cropped sample camera feed](docs/screenshots/mirror-shirt.png)
 
 This research prototype uses [InstantHMR nano](https://github.com/Naturalpad-studio/InstantHMR)
 and [MHR model files](https://huggingface.co/momolesang/InstantHMR) under the authors'
@@ -105,12 +114,12 @@ and [MHR model files](https://huggingface.co/momolesang/InstantHMR) under the au
 noncommercial restriction on nano. The app downloads the graphs directly from Hugging Face
 and verifies their hashes. Only model files are cached. A custom nine-bone Three.js rig
 fits the slip dress to sampled mesh cross sections and tests depth near tracked arms.
-It estimates the appearance of the garment. It cannot predict size or simulate fabric physics.
+The preview cannot predict size or reproduce exact fabric drape.
 
 MediaPipe tracks motion in the browser. Dresses use a Three.js mesh with a fabric texture
 from the closet photo. The mesh turns with the pose and estimates the sides and back.
 Select **Show dress only** to hide other layers. The preview approximates drape and
-arm overlap. Clothes already in view can show around the edges. Other layers use 2D
+arm overlap. Clothes already in view can show around the edges. Shoes, bottoms and accessories use 2D
 cutouts, which also serve as a fallback if WebGL is unavailable.
 
 ![3D slip dress in Live mirror on the sample photo](docs/screenshots/mirror-dress.png)
