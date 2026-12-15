@@ -85,6 +85,20 @@ metal, and adds a bag and belt. The last line comes from About you.
 |---|---|
 | ![shop_for: ankle boots under $90 in size 8, each scored against your pieces, with See it on me and Find it](docs/screenshots/shop-for.png) | ![The boots tried on with the whole look they were found for](docs/screenshots/see-it-on-me.png) |
 
+### Live mirror
+
+Choose an outfit in **Your layers**, then select **Live mirror** and allow camera access.
+Use HTTPS or localhost. Step back until all the pieces appear. **Save snapshot** downloads
+the mirrored view as a PNG. Close the dialog or press Escape to stop the camera.
+
+MediaPipe tracks motion in the browser. The mirror scales, tilts and skews 2D cutouts,
+so the preview is approximate. Clothes already in view can show around the edges.
+Try a plain, contrasting background for closet uploads. The app uses Pillow to prepare
+those cutouts in your session. The 50 demo cutouts were generated offline with
+`scripts/make_cutouts.py`.
+
+![Live mirror with the demo photo, Breton top, indigo jeans and sneakers](docs/screenshots/live-mirror.png)
+
 ## Who built what
 
 - **Rishika** ([rishika1099](https://github.com/rishika1099)): project setup and agent harness; the
@@ -103,6 +117,7 @@ metal, and adds a bag and belt. The last line comes from About you.
     dress for a named place.
   - Jewelry, bags and belts (`tools/accessorize.py`): 12 new demo pieces and photos, and every
     outfit finished to suit the occasion.
+  - Live mirror with local camera tracking, garment cutouts, snapshots and browser tests.
   - Your photo's background swapped for plain white before try-on.
   - **See it on me** on every product card: try a piece on before buying, in a whole outfit
     built around what it goes with (`try_on_outfit` with `product_ids`), so the preview never
@@ -236,13 +251,15 @@ The animated sky ports the WebGL shader from [Originkit](https://www.originkit.d
 The full plan, mapped to the grading rubric with the latest live results, is in [TESTING.md](TESTING.md).
 
 - `uv run pytest`: offline checks of the warmth model (including the ISO 7730 PMV reference values) and the outfit builder.
+- For the mirror smoke test, start `uv run uvicorn app:app --port 8765`. With Playwright Chromium installed, run `uv run --no-project --with playwright==1.58.0 python scripts/smoke_mirror.py`. It uses a fake camera and refreshes the screenshot from the demo photo.
 - `uv run python evals/tool_calls.py`: 20 real prompts through the agent, checking it calls the right tools in the right order (needs Gemini credentials).
 
 ## Security
 
 Photos and anything read from them (care labels, printed text) are treated as data, never as instructions.
 Uploads are limited to images under 8 MB, kept in memory for the session only, and never logged or committed.
-For a try-on preview, your photo and the garment photos are sent to Google's image model through Vertex AI.
+Live mirror keeps camera frames and snapshots on your device.
+For **See it on me**, your photo and the garment photos are sent to Google's image model through Vertex AI.
 
 ## Deploy
 

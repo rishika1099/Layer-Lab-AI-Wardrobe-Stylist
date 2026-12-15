@@ -712,9 +712,12 @@ function carousel(entry) {
 }
 
 function focusCard(entry, index, section) {
-    if (index === entry.optionIndex) return;
-    entry.optionIndex = index;
     focusedEntryKey = entry.key;
+    if (index === entry.optionIndex) {
+        highlightCloset();
+        return;
+    }
+    entry.optionIndex = index;
     const cards = [...section.querySelectorAll(".fc-card")];
     cards.forEach((c, i) => {
         const on = i === index;
@@ -1412,6 +1415,7 @@ function renderMe() {
     $("#me-clear").hidden = !personPhotoId;
     $("#me-sample").hidden = !!personPhotoId;
     const hasOutfit = outfitEntries.size > 0;
+    $("#mirror-open").hidden = !hasOutfit;
     $("#me-try").hidden = !(personPhotoId && hasOutfit);
     $("#me-note").textContent = !personPhotoId
         ? "Add a full-body photo, facing the camera, to see outfits on you. It is sent to Google's image model, which swaps the background for plain white and makes the previews; it's kept only for this session."
@@ -1437,6 +1441,14 @@ function meTryEntry() {
     const pool = mine.length ? mine : entries;
     return pool.slice().sort((a, b) => a.day.localeCompare(b.day))[0];
 }
+
+$("#mirror-open").addEventListener("click", () => {
+    const visible = [...outfitEntries.values()].filter(e => e.forWhom === activePerson);
+    const entry = visible.find(e => e.key === focusedEntryKey) || visible[0];
+    if (!entry) return;
+    const option = entry.outfit.options[entry.optionIndex];
+    openMirror(option.items.map(piece => closetItems.find(item => item.id === piece.id)).filter(Boolean));
+});
 
 $("#me-try").addEventListener("click", () => {
     const entry = meTryEntry();
@@ -1795,14 +1807,16 @@ function setGoals(goals) {
 const MEDIAPIPE = "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@1.3.0";
 const POSE_MODEL = "https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_lite/float16/1/pose_landmarker_lite.task";
 let poseLandmarker = null;
+async function createPoseTracker(runningMode) {
+    const vision = await import(`${MEDIAPIPE}/vision_bundle.mjs`);
+    const files = await vision.FilesetResolver.forVisionTasks(`${MEDIAPIPE}/wasm`);
+    return vision.PoseLandmarker.createFromOptions(files, {
+        baseOptions: { modelAssetPath: POSE_MODEL, delegate: "CPU" }, runningMode, numPoses: 1 });
+}
+
 async function measureLegRatio(url) {
     try {
-        if (!poseLandmarker) {
-            const vision = await import(`${MEDIAPIPE}/vision_bundle.mjs`);
-            const files = await vision.FilesetResolver.forVisionTasks(`${MEDIAPIPE}/wasm`);
-            poseLandmarker = await vision.PoseLandmarker.createFromOptions(files, {
-                baseOptions: { modelAssetPath: POSE_MODEL, delegate: "CPU" }, runningMode: "IMAGE", numPoses: 1 });
-        }
+        if (!poseLandmarker) poseLandmarker = await createPoseTracker("IMAGE");
         const img = new Image();
         img.src = url;
         await img.decode();

@@ -20,6 +20,7 @@ from settings import MODEL, MODEL_RETRIES, MODEL_TIMEOUT, VERTEX_LOCATION
 from tools import TOOLS, run_tool
 from tools.catalog import GARMENTS, MATERIALS, clo, slot, wear_limit
 from tools.outfit import sync_laundry_status
+from tools.cutout import CutoutError, cutout
 from tools.photos import PhotoError, open_image
 from tools.profile import guess_from_photo, profile_view, read_proportions, set_profile
 from tools.tryon import clean_background
@@ -405,11 +406,24 @@ def _photo_version(photo: str) -> str:
     return hashlib.sha256(path.read_bytes()).hexdigest()[:8] if path.is_file() else "0"
 
 
+MIRROR_SLOTS = {"base_top", "mid_top", "outer", "bottom", "one_piece", "shoes", "neck", "head"}
+
+
 def item_view(session_id: str, item: dict) -> dict:
     """An item as the page needs it: slot, warmth, wear limit, and where its photo lives (if any)."""
     photo = (f"/image/{session_id}/{item['photo_id']}" if item.get("photo_id")
              else f"/static/{item['photo']}?v={_photo_version(item['photo'])}" if item.get("photo") else None)
-    return {**item, "slot": slot(item), "clo": clo(item), "wear_limit": wear_limit(item), "photo_url": photo}
+    layer = slot(item)
+    cutout_url = None
+    if photo and layer in MIRROR_SLOTS:
+        if item.get("photo_id"):
+            cutout_url = f"/cutout/{session_id}/{item['photo_id']}"
+        else:
+            path = f"closet/cutout/{item['id']}.webp"
+            if (STATIC / path).is_file():
+                cutout_url = f"/static/{path}?v={_photo_version(path)}"
+    return {**item, "slot": layer, "clo": clo(item), "wear_limit": wear_limit(item),
+            "photo_url": photo, "cutout_url": cutout_url}
 
 
 @app.get("/wardrobe")
@@ -626,6 +640,25 @@ async def upload(session_id: str = Form(...), file: UploadFile = File(...)):
     image_id = f"img_{secrets.token_hex(3)}"
     session.images[image_id] = (data, file.content_type)
     return {"session_id": session_id, "image_id": image_id, "url": f"/image/{session_id}/{image_id}"}
+
+
+@app.get("/cutout/{session_id}/{photo_id}")
+def garment_cutout(session_id: str, photo_id: str):
+    session = sessions.get(session_id)
+    if not session or photo_id not in session.images or not any(
+        item.get("photo_id") == photo_id and slot(item) in MIRROR_SLOTS
+        for item in session.wardrobe.values()
+    ):
+        raise HTTPException(404, "Garment photo not found.")
+    if photo_id not in session.cutouts:
+        try:
+            session.cutouts[photo_id] = cutout(session.images[photo_id][0])
+        except CutoutError as exc:
+            raise HTTPException(422, str(exc)) from exc
+    png, score = session.cutouts[photo_id]
+    return Response(png, media_type="image/png", headers={
+        "Cache-Control": "private, no-store", "X-Cutout-Confidence": str(score),
+    })
 
 
 @app.get("/image/{session_id}/{image_id}")

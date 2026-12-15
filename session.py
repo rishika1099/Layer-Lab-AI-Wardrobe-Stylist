@@ -21,6 +21,7 @@ class Session:
     cold_sensitivity: str = "average"  # runs_cold | average | runs_warm
     comfort_offset: float = 0.0  # learned from "I was too cold" feedback (bonus feature)
     images: dict[str, tuple[bytes, str]] = field(default_factory=dict)  # image id -> (bytes, mime type)
+    cutouts: dict[str, tuple[bytes, float]] = field(default_factory=dict)  # garment photo id -> PNG, score
     last_plan: dict | None = None  # most recent plan_day_warmth result
     last_outfit: list[str] | None = None  # item ids of the most recent build_outfit pick
     person_photo_id: str | None = None  # the user's full-body photo, for try-on

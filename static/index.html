@@ -2,6 +2,8 @@
 <html lang="en">
 <head>
     <meta charset="UTF-8" />
+    <!-- Permit the pose runtime and model downloads, block third-party logging. -->
+    <meta http-equiv="Content-Security-Policy" content="connect-src 'self' https://cdn.jsdelivr.net/npm/@mediapipe/ https://storage.googleapis.com/mediapipe-models/" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>Layer Lab</title>
     <meta name="description" content="Layer Lab picks what to wear from your closet for the hours you're actually outside." />
@@ -154,6 +156,7 @@
                     <div class="me-text"><b>Your photo</b><span class="meta" id="me-note">Add a full-body photo, facing the camera, to see outfits on you.</span></div>
                     <button id="me-sample" class="linkish" type="button">Use a sample photo</button>
                     <button id="me-try" class="primary" type="button" hidden>See it on me</button>
+                    <button id="mirror-open" class="ghost" type="button" hidden>Live mirror</button>
                     <button id="me-clear" class="linkish" type="button" hidden>Remove</button>
                 </div>
                 <figure id="tryon-preview" class="tryon-preview" hidden></figure>
@@ -185,6 +188,21 @@
             </section>
         </aside>
     </main>
+
+    <dialog id="mirror" class="about mirror" aria-labelledby="mirror-title">
+        <header>
+            <h2 id="mirror-title">Live mirror</h2>
+            <form method="dialog"><button class="ghost">Close</button></form>
+        </header>
+        <video muted playsinline hidden></video>
+        <canvas hidden aria-label="Mirrored camera preview with your chosen layers"></canvas>
+        <p id="mirror-status" role="status"></p>
+        <p id="mirror-warning" hidden></p>
+        <footer>
+            <span>Your camera stays on your device. Nothing is recorded or sent.</span>
+            <button class="primary" type="button" id="mirror-save" disabled>Save snapshot</button>
+        </footer>
+    </dialog>
 
     <dialog id="about" class="about" aria-labelledby="about-title">
         <form method="dialog" class="about-card" id="about-form">
@@ -299,6 +317,7 @@
 
     <script src="https://cdnjs.cloudflare.com/ajax/libs/animejs/4.5.0/anime.umd.min.js"></script>
     <script src="/static/sky.js"></script>
+    <script src="/static/mirror.js"></script>
     <script src="/static/app.js"></script>
 </body>
 </html>
