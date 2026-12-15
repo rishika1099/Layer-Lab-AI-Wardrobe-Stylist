@@ -94,12 +94,16 @@ async function openMirror(items) {
     const ctx = canvas.getContext("2d");
     const status = dialog.querySelector("#mirror-status");
     const warning = dialog.querySelector("#mirror-warning");
+    const solo = dialog.querySelector("#mirror-solo");
+    const onlyDress = solo.querySelector("input");
+    onlyDress.checked = false;
+    solo.hidden = true;
     const save = dialog.querySelector("#mirror-save");
     const controller = new AbortController();
     const { signal } = controller;
     const selected = items.filter(item => item.cutout_url)
         .sort((a, b) => mirrorOrder.indexOf(a.slot) - mirrorOrder.indexOf(b.slot));
-    let tracker, frame, pose, lastTime = -1, layers = [];
+    let dress, tracker, frame, pose, lastTime = -1, layers = [];
 
     function stop() {
         controller.abort();
@@ -108,6 +112,8 @@ async function openMirror(items) {
         video.srcObject = null;
         tracker?.close();
         tracker = null;
+        dress?.close();
+        dress = null;
         layers.forEach(layer => layer.image.close());
         layers = [];
         canvas.width = 0;
@@ -136,10 +142,15 @@ async function openMirror(items) {
             ctx.setTransform(-1, 0, 0, 1, w, 0);
             ctx.drawImage(video, 0, 0, w, h);
             let count = 0;
-            if (pose) for (const layer of layers) if (drawLayer(ctx, pose, layer)) count++;
+            const active = onlyDress.checked ? layers.filter(layer => layer.slot === "one_piece") : layers;
+            if (pose) for (const layer of active) {
+                const drawn = dress && layer.slot === "one_piece"
+                    ? dress.draw(ctx, pose, video) : drawLayer(ctx, pose, layer);
+                if (drawn) count++;
+            }
             canvas.hidden = false;
             save.disabled = !count;
-            const message = count === layers.length ? layers.map(layer => layer.name).join(" · ")
+            const message = count === active.length ? active.map(layer => layer.name).join(" · ")
                 : "Step back and face the camera to bring all the layers into view.";
             if (status.textContent !== message) status.textContent = message;
         } catch {
@@ -147,6 +158,7 @@ async function openMirror(items) {
         }
     }
 
+    dialog.querySelector("h2").textContent = "Live mirror";
     dialog.showModal();
     dialog.addEventListener("close", stop, { once: true });
     window.addEventListener("pagehide", () => {
@@ -186,6 +198,18 @@ async function openMirror(items) {
             warning.hidden = false;
             warning.textContent = "Some layers may be missing or uneven. Try photos on a plain, contrasting backdrop.";
         }
+        const garment = layers.find(layer => layer.slot === "one_piece");
+        if (garment) {
+            const mesh = await createDress(garment).catch(() => null);
+            if (signal.aborted) return mesh?.close();
+            dress = mesh;
+            solo.hidden = layers.length === 1;
+            if (!mesh) {
+                warning.hidden = false;
+                warning.textContent = "3D unavailable. Showing the 2D preview.";
+            }
+        }
+        dialog.querySelector("h2").textContent = dress ? "Live mirror · 3D dress" : "Live mirror";
         const model = await createPoseTracker("VIDEO");
         if (signal.aborted) return model.close();
         tracker = model;

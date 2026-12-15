@@ -91,8 +91,14 @@ Choose an outfit in **Your layers**, then select **Live mirror** and allow camer
 Use HTTPS or localhost. Step back until all the pieces appear. **Save snapshot** downloads
 the mirrored view as a PNG. Close the dialog or press Escape to stop the camera.
 
-MediaPipe tracks motion in the browser. The mirror scales, tilts and skews 2D cutouts,
-so the preview is approximate. Clothes already in view can show around the edges.
+MediaPipe tracks motion in the browser. Dresses use a Three.js mesh with a fabric texture
+from the closet photo. The mesh turns with the pose and estimates the sides and back.
+Select **Show dress only** to hide other layers. The preview approximates drape and
+arm overlap. Clothes already in view can show around the edges. Other layers use 2D
+cutouts, which also serve as a fallback if WebGL is unavailable.
+
+![3D slip dress in Live mirror on the sample photo](docs/screenshots/mirror-dress.png)
+
 Try a plain, contrasting background for closet uploads. The app uses Pillow to prepare
 those cutouts in your session. The 50 demo cutouts were generated offline with
 `scripts/make_cutouts.py`.
@@ -117,7 +123,7 @@ those cutouts in your session. The 50 demo cutouts were generated offline with
     dress for a named place.
   - Jewelry, bags and belts (`tools/accessorize.py`): 12 new demo pieces and photos, and every
     outfit finished to suit the occasion.
-  - Live mirror with local camera tracking, garment cutouts, snapshots and browser tests.
+  - Live mirror with 3D dresses, local camera tracking, garment cutouts, snapshots and browser tests.
   - Your photo's background swapped for plain white before try-on.
   - **See it on me** on every product card: try a piece on before buying, in a whole outfit
     built around what it goes with (`try_on_outfit` with `product_ids`), so the preview never

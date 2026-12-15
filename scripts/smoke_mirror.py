@@ -49,7 +49,10 @@ def smoke():
             const source = document.createElement("canvas");
             source.width = 765;
             source.height = 1024;
-            const paint = () => source.getContext("2d").drawImage(img, 0, 0);
+            const paint = () => {
+                const crop = window.closeView ? [185, 70, 395, 530] : [0, 0, 765, 1024];
+                source.getContext("2d").drawImage(img, ...crop, 0, 0, 765, 1024);
+            };
             setInterval(paint, 80);
             navigator.mediaDevices.getUserMedia = async () => source.captureStream(12);
         }""")
@@ -64,6 +67,28 @@ def smoke():
         track = page.evaluate_handle("document.querySelector('#mirror video').srcObject.getVideoTracks()[0]")
         page.keyboard.press("Escape")
         page.wait_for_function("track => track.readyState === 'ended'", arg=track)
+        for style in ("slip", "knit", "burgundy"):
+            page.evaluate("""style => {
+                const dress = closetItems.find(item => item.id === "dress-" + style);
+                const shoes = closetItems.find(item => item.id === "sneakers-white");
+                openMirror([dress, shoes]);
+            }""", style)
+            expect(page.locator("#mirror-title")).to_contain_text("3D dress", timeout=30000)
+            page.locator("#mirror-solo input").check()
+            expect(save).to_be_enabled(timeout=30000)
+            expect(page.locator("#mirror-status")).to_contain_text("dress")
+            if style == "slip":
+                dialog.screenshot(path="docs/screenshots/mirror-dress.png")
+                page.evaluate("window.closeView = true")
+                page.wait_for_function("""() => {
+                    const c = document.querySelector('#mirror canvas');
+                    // Check a point outside the full-length silhouette and inside the cropped dress.
+                    return c.getContext('2d').getImageData(c.width * 0.36, c.height * 0.82, 1, 1).data[0] < 95;
+                }""")
+                expect(save).to_be_enabled()
+                page.evaluate("window.closeView = false")
+            dialog.get_by_text("Close").click()
+            page.wait_for_function("document.querySelector('#mirror video').srcObject === null")
         page.evaluate("""() => { navigator.mediaDevices.getUserMedia = async () => {
             throw new DOMException('Denied', 'NotAllowedError');
         }; }""")
