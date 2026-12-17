@@ -62,6 +62,14 @@ async ({ neutral, restJoints, faces }) => {
         if (distance > 35) throw Error("Sleeve missed wrist by " + distance);
         return { width: right - left, centers, body, pose };
     }
+    const landmarks = sign => Array.from({ length: 33 }, (_, i) => ({
+        x: 0.5 + (i === 11 ? sign : -sign) * 0.1, y: 0.5, z: 0, visibility: 1
+    }));
+    let tracked = smoothPose(landmarks(1), null, 800, 640);
+    tracked = smoothPose(landmarks(-1), tracked, 800, 640);
+    if (tracked[11].x < tracked[12].x) throw Error("Transient label swap flipped the shirt");
+    for (let i = 0; i < 2; i++) tracked = smoothPose(landmarks(-1), tracked, 800, 640);
+    if (tracked[11].x > tracked[12].x) throw Error("Turn filter stuck on front");
     const front = simulate(0, 0);
     const bent = simulate(0, -1.65);
     const turned = simulate(1.1, 0);

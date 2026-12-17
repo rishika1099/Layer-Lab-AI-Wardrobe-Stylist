@@ -13,6 +13,17 @@ async function loadLayer(item, signal) {
 }
 
 function smoothPose(raw, last, width, height) {
+    // A one-frame left/right label swap mid-turn would put the front
+    // panel on the back. Require confirmation for an abrupt reversal.
+    if (raw && last && (last.reversals || 0) < 2) {
+        const x = last[11].x - last[12].x, z = last[11].z - last[12].z;
+        const u = raw[11].x - raw[12].x, v = raw[11].z - raw[12].z;
+        if (x*u + z*v < -0.25 * Math.hypot(x, z) * Math.hypot(u, v)) {
+            const held = last.slice();
+            held.reversals = (last.reversals || 0) + 1;
+            return held;
+        }
+    }
     return raw?.map(({ x, y, z, visibility }, i) => {
         const old = last?.[i];
         // Smooth small jitter but catch up promptly when the camera distance changes.

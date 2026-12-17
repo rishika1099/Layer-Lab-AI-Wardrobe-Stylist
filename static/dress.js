@@ -58,7 +58,7 @@ async function createGarment(layer) {
     const lighting = topLayer ? document.createElement("canvas") : null;
     const shade = lighting && new THREE.CanvasTexture(lighting);
     let mask, closed = false;
-    const maskUniform = { value: null }, useMask = { value: false };
+    const maskUniform = { value: null }, maskWeight = { value: 0 };
     if (layer.garment_type === "t_shirt") {
         clothingMask(THREE).then(result => {
             if (closed) result.close();
@@ -80,8 +80,8 @@ async function createGarment(layer) {
             shader.uniforms.lightSample = { value: shade };
             shader.uniforms.fitProjection = { value: camera.projectionMatrix };
             shader.uniforms.clothing = maskUniform;
-            shader.uniforms.useMask = useMask;
-            shader.fragmentShader = "uniform sampler2D clothing; uniform bool useMask; uniform mat4 fitProjection; uniform sampler2D lightSample;\n" + shader.fragmentShader.replace(
+            shader.uniforms.maskWeight = maskWeight;
+            shader.fragmentShader = "uniform sampler2D clothing; uniform float maskWeight; uniform mat4 fitProjection; uniform sampler2D lightSample;\n" + shader.fragmentShader.replace(
                 "#include <map_fragment>", `#include <map_fragment>
                 // Repeat a side strip, preserving horizontal patterns and
                 // excluding the front collar and the center of the print.
@@ -89,10 +89,10 @@ async function createGarment(layer) {
                 vec2 backUV = vec2(0.295 + strip * 0.15, vMapUv.y);
                 diffuseColor.rgb = mix(diffuseColor.rgb, texture2D(map, backUV).rgb, backPanel);
                 vec2 screenUV = (fitProjection * vec4(-vViewPosition, 1.0)).xy * 0.5 + 0.5;
-                if (useMask) {
+                if (maskWeight > 0.0) {
                     float fabric = texture2D(clothing, screenUV).r;
-                    if (fabric < 0.15) discard;
-                    diffuseColor.a *= smoothstep(0.15, 0.52, fabric);
+                    diffuseColor.a *= mix(1.0, smoothstep(0.15, 0.52, fabric), maskWeight);
+                    if (diffuseColor.a < 0.01) discard;
                 }
                 vec3 luma = vec3(0.299, 0.587, 0.114);
                 float local = dot(texture2D(lightSample, screenUV).rgb, luma);
@@ -165,15 +165,22 @@ async function createGarment(layer) {
                 shade.needsUpdate = true;
                 if (mask) {
                     try {
-                        mask.update(video);
-                        maskUniform.value = mask.texture;
-                        useMask.value = true;
+                        // In profile the selfie mask can classify large areas
+                        // of the shirt as skin. Rely on mesh depth at that angle.
+                        const dx = Math.abs(pose[11].x - pose[12].x);
+                        const dz = Math.abs(pose[11].z - pose[12].z);
+                        maskWeight.value = pose[11].visible && pose[12].visible
+                            ? THREE.MathUtils.smoothstep(dx / Math.max(1, dz), 0.12, 0.65) : 0;
+                        if (maskWeight.value > 0) {
+                            mask.update(video);
+                            maskUniform.value = mask.texture;
+                        }
                     } catch {
                         mask.close();
                         mask = null;
                         material.userData.matted = false;
                         maskUniform.value = null;
-                        useMask.value = false;
+                        maskWeight.value = 0;
                     }
                 }
             }

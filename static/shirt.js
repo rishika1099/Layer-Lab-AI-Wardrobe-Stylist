@@ -230,7 +230,11 @@ function rigShirt(T, scene, material, layer) {
         // fold inside out when left and right swap on screen.
         const pivotX = (joints[15] + joints[18]) / 2;
         const pivotZ = (joints[17] + joints[20]) / 2;
-        const dxPose = pose[11].x - pose[12].x, dzPose = pose[11].z - pose[12].z;
+        // MediaPipe's relative depth can greatly exceed the projected
+        // span. Bound its influence with the fitted metric shoulder length.
+        const dxPose = pose[11].x - pose[12].x;
+        const span = f * Math.hypot(joints[15]-joints[18], joints[17]-joints[20]) / camera[2];
+        const dzPose = T.MathUtils.clamp(pose[11].z - pose[12].z, -span, span);
         let yaw = 0;
         const profile = Math.abs(dzPose) > 2 * Math.abs(dxPose);
         if ((profile || (pose[11].visible && pose[12].visible)) && Math.hypot(dxPose, dzPose) > 15) {
