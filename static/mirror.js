@@ -105,11 +105,11 @@ async function openMirror(items) {
     const enhanced = controls.querySelector("input");
     const state = controls.querySelector("span");
     const fitMessages = {
-        idle: "Research preview · 89 MiB model download on first use",
-        loading: "Live preview on. Loading 3D fit (89 MiB on first use)...",
+        idle: "Turn on 3D fit to preview a top.",
+        loading: "Preparing 3D fit (89 MiB on first use)...",
         waiting: "Move into view for live tracking.",
         active: "Live fit active",
-        unavailable: "Enhanced fit unavailable. Using the standard preview."
+        unavailable: "Couldn't load the fit model. Check your connection and turn 3D fit back on to retry."
     };
     controls.hidden = true;
     enhanced.checked = false;
@@ -132,10 +132,12 @@ async function openMirror(items) {
     enhanced.addEventListener("change", () => {
         meshTracker?.close();
         meshTracker = null;
-        state.textContent = fitMessages.idle;
+        state.removeAttribute("aria-busy");
+        state.textContent = topLayer ? fitMessages.idle : "Standard dress preview";
         if (enhanced.checked) {
             try {
                 meshTracker = trackMesh(controls.dataset.worker, key => {
+                    state.setAttribute("aria-busy", String(key === "loading"));
                     state.textContent = fitMessages[key];
                     if (key === "unavailable") enhanced.checked = false;
                 }, !!topLayer);
@@ -190,18 +192,22 @@ async function openMirror(items) {
             ctx.setTransform(-1, 0, 0, 1, w, 0);
             ctx.drawImage(video, 0, 0, w, h);
             const body = meshTracker?.update(video, pose);
-            let count = 0;
+            let count = 0, topDrawn = false;
             const active = layers.filter(layer => onlyDress.checked
                 ? layer.slot === "one_piece" : !isShirt(layer) || layer === topLayer);
             if (pose) for (const layer of active) {
+                if (layer === topLayer && !shirt) continue;
                 const renderer = layer === topLayer ? shirt : layer.slot === "one_piece" ? dress : null;
                 const drawn = renderer ? renderer.draw(ctx, pose, video, body) : drawLayer(ctx, pose, layer);
                 if (drawn) count++;
+                if (layer === topLayer) topDrawn = drawn;
             }
             video.hidden = true;
             canvas.hidden = false;
-            save.disabled = !count;
-            const message = count === active.length ? active.map(layer => layer.name).join(" · ")
+            const waitingForTop = topLayer && !onlyDress.checked && !topDrawn;
+            save.disabled = !count || !!waitingForTop;
+            const message = waitingForTop ? topLayer.name
+                : count === active.length ? active.map(layer => layer.name).join(" · ")
                 : shirt && !onlyDress.checked && pose?.[11].visible && pose?.[12].visible
                     ? topLayer.name + " · Step back to see the remaining pieces."
                 : "Step back and face the camera to bring all the layers into view.";
@@ -280,7 +286,7 @@ async function openMirror(items) {
                 shirt = next;
                 if (!shirt) {
                     warning.hidden = false;
-                    warning.textContent = "3D unavailable. Showing a flat preview.";
+                    warning.textContent = "This top needs WebGL. Try another browser with graphics acceleration enabled.";
                 }
             }
             picker.addEventListener("change", changeTop, { signal });

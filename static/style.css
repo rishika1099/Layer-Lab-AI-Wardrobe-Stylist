@@ -1260,6 +1260,21 @@ body.in-setup #composer { display: none; }
 .mirror button:disabled { opacity: 0.5; cursor: default; }
 
 #mesh-controls { padding-top: 8px; }
+#mesh-state[aria-busy="true"]::before {
+  content: "";
+  display: inline-block;
+  width: .75em;
+  height: .75em;
+  margin-right: .5em;
+  border: 2px solid currentColor;
+  border-right-color: transparent;
+  border-radius: 50%;
+  vertical-align: middle;
+}
+@media (prefers-reduced-motion: no-preference) {
+  #mesh-state[aria-busy="true"]::before { animation: fit-spin .9s linear infinite; }
+  @keyframes fit-spin { to { transform: rotate(360deg); } }
+}
 #mesh-state { display: block; color: var(--muted); font-size: 12px; margin-left: 20px; }
 
 .live-try {

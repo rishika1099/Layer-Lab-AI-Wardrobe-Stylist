@@ -9,7 +9,7 @@ async ({ neutral, restJoints, faces }) => {
     const rig = rigShirt(T, scene, material, layer);
     const frame = { neutral, restJoints, faces, w: 800, h: 640, f: 900, camera: [0, 1.2, 1.65] };
     const cuffs = [[], []];
-    function simulate(yaw, bend) {
+    function simulate(yaw, bend, stale = false) {
         const rotate = data => {
             const result = data.slice();
             for (let i = 0; i < data.length; i += 3) {
@@ -25,10 +25,12 @@ async ({ neutral, restJoints, faces }) => {
         const pose = Array.from({ length: 33 }, () => ({ visible: false, x: 0, y: 0 }));
         for (const [mp, mhr] of [[11,5],[12,6],[13,7],[14,8],[15,62],[16,41]]) {
             const k = frame.f / (frame.camera[2] + joints[mhr*3+2]);
-            pose[mp] = { visible: true, x: 400 + k * joints[mhr*3],
+            pose[mp] = { visible: true, z: k * joints[mhr*3+2], x: 400 + k * joints[mhr*3],
                 y: 320 + k * (joints[mhr*3+1]+1.2) };
         }
-        if (!rig.fit({ ...frame, vertices, joints }, pose)) throw Error("No fitted shirt");
+        if (Math.abs(Math.cos(yaw)) < 0.01) pose[yaw > Math.PI ? 11 : 12].visible = false;
+        const body = stale ? { ...frame, vertices: neutral, joints: restJoints } : { ...frame, vertices, joints };
+        if (!rig.fit(body, pose)) throw Error("No fitted shirt");
         const geo = scene.children[0].geometry;
         const pos = geo.attributes.position;
         if (!pos.array.every(Number.isFinite)) throw Error("Invalid cloth coordinates");
@@ -58,11 +60,38 @@ async ({ neutral, restJoints, faces }) => {
             return center;
         });
         if (distance > 35) throw Error("Sleeve missed wrist by " + distance);
-        return { width: right - left, centers };
+        return { width: right - left, centers, body, pose };
     }
     const front = simulate(0, 0);
     const bent = simulate(0, -1.65);
     const turned = simulate(1.1, 0);
+    // Render a full turn, including profile with one hidden shoulder.
+    const garment = await loadLayer(layer);
+    const renderer = await createGarment(garment);
+    const canvas = document.createElement("canvas");
+    canvas.width = 800;
+    canvas.height = 640;
+    const ctx = canvas.getContext("2d", { willReadFrequently: true });
+    const sheet = document.createElement("canvas");
+    sheet.width = 1250;
+    sheet.height = 200;
+    const output = sheet.getContext("2d");
+    for (let step = 0; step <= 8; step++) {
+        const { body, pose, width } = simulate(step * Math.PI / 4, 0);
+        ctx.clearRect(0, 0, 800, 640);
+        if (!renderer.draw(ctx, pose, canvas, body)) throw Error("Missing shirt at step " + step);
+        const center = ctx.getImageData(370, 290, 60, 60).data;
+        const coverage = center.filter((v, i) => i % 4 === 3 && v > 200).length;
+        if (coverage < 3200) throw Error("Hole in shirt at step " + step + ": " + coverage);
+        if (step % 4 === 0 && width < front.width * 0.8) throw Error("Collapsed torso");
+        if (step % 2 === 0) output.drawImage(canvas, 125 * step, 0, 250, 200);
+    }
+    // Force a front-facing worker estimate while the pose faces away.
+    const staleBack = simulate(Math.PI, 0, true);
+    if (staleBack.width < front.width * 0.8) throw Error("Stale fit collapsed during turn");
+    window.turnSheet = sheet.toDataURL();
+    renderer.close();
+    garment.image.close();
     rig.close();
     material.dispose();
     const shift = front.centers.map((v, i) => v.distanceTo(bent.centers[i]));

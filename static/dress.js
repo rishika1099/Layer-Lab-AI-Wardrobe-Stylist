@@ -1,10 +1,39 @@
 // The lightweight preview uses elliptical cross sections. Camera pixels are world
 // units, with positive Z toward the viewer. MediaPipe uses the opposite Z.
+async function clothingMask(THREE) {
+    const vision = await import(`${MEDIAPIPE}/vision_bundle.mjs`);
+    const files = await vision.FilesetResolver.forVisionTasks(`${MEDIAPIPE}/wasm`);
+    const modelAssetPath = "https://storage.googleapis.com/mediapipe-models/image_segmenter/selfie_multiclass_256x256/float32/1/selfie_multiclass_256x256.tflite";
+    const model = await vision.ImageSegmenter.createFromOptions(files, {
+        baseOptions: { modelAssetPath, delegate: "CPU" }, runningMode: "VIDEO",
+        outputConfidenceMasks: true, outputCategoryMask: false
+    });
+    const input = document.createElement("canvas");
+    input.width = input.height = 256;
+    const ctx = input.getContext("2d");
+    const bytes = new Uint8Array(256 * 256);
+    const texture = new THREE.DataTexture(bytes, 256, 256, THREE.RedFormat);
+    texture.flipY = true;
+    texture.minFilter = texture.magFilter = THREE.LinearFilter;
+    return {
+        texture,
+        update(video) {
+            ctx.drawImage(video, 0, 0, 256, 256);
+            model.segmentForVideo(input, performance.now(), result => {
+                // The pinned multiclass model uses class 4 for clothing.
+                const mask = result.confidenceMasks[4].getAsFloat32Array();
+                for (let i = 0; i < bytes.length; i++) bytes[i] = Math.round(255 * mask[i]);
+                texture.needsUpdate = true;
+            });
+        },
+        close() { model.close(); texture.dispose(); }
+    };
+}
+
 async function createGarment(layer) {
     const THREE = await import("https://cdn.jsdelivr.net/npm/three@0.180.0/build/three.module.min.js");
     const { Vector3, MathUtils: { clamp, lerp } } = THREE;
     const topLayer = isShirt(layer);
-    const sleeve = topLayer ? sleeveLength(layer.garment_type) : 2;
     const satin = layer.garment_type === "dress_thin";
     const mini = layer.id === "dress-burgundy";
     const renderer = new THREE.WebGLRenderer({ alpha: true, antialias: true });
@@ -21,9 +50,56 @@ async function createGarment(layer) {
     texture.colorSpace = THREE.SRGBColorSpace;
     texture.needsUpdate = true;
     const material = new THREE.MeshPhongMaterial({
-        map: texture, side: THREE.DoubleSide, shininess: satin ? 34 : 9,
+        map: texture, side: topLayer ? THREE.FrontSide : THREE.DoubleSide, shininess: satin ? 34 : 9,
         specular: satin ? 0x323038 : 0x080808
     });
+    // Transfer broad shadows and folds without tinting the chosen fabric.
+    // A small, blurred luminance sample keeps this local to the video frame.
+    const lighting = topLayer ? document.createElement("canvas") : null;
+    const shade = lighting && new THREE.CanvasTexture(lighting);
+    let mask, closed = false;
+    const maskUniform = { value: null }, useMask = { value: false };
+    if (layer.garment_type === "t_shirt") {
+        clothingMask(THREE).then(result => {
+            if (closed) result.close();
+            else {
+                mask = result;
+                material.userData.matted = true;
+            }
+        }).catch(() => {}); // The fitted mesh can render independently.
+    }
+    if (lighting) {
+        lighting.width = 384;
+        lighting.height = 256;
+        material.transparent = true;
+        material.onBeforeCompile = shader => {
+            shader.vertexShader = "attribute float rear; varying float backPanel;\n" +
+                shader.vertexShader.replace("#include <begin_vertex>", `#include <begin_vertex>
+                    backPanel = rear;`);
+            shader.fragmentShader = "varying float backPanel;\n" + shader.fragmentShader;
+            shader.uniforms.lightSample = { value: shade };
+            shader.uniforms.fitProjection = { value: camera.projectionMatrix };
+            shader.uniforms.clothing = maskUniform;
+            shader.uniforms.useMask = useMask;
+            shader.fragmentShader = "uniform sampler2D clothing; uniform bool useMask; uniform mat4 fitProjection; uniform sampler2D lightSample;\n" + shader.fragmentShader.replace(
+                "#include <map_fragment>", `#include <map_fragment>
+                // Repeat a side strip, preserving horizontal patterns and
+                // excluding the front collar and the center of the print.
+                float strip = abs(fract(vMapUv.x * 4.0) - 0.5);
+                vec2 backUV = vec2(0.295 + strip * 0.15, vMapUv.y);
+                diffuseColor.rgb = mix(diffuseColor.rgb, texture2D(map, backUV).rgb, backPanel);
+                vec2 screenUV = (fitProjection * vec4(-vViewPosition, 1.0)).xy * 0.5 + 0.5;
+                if (useMask) {
+                    float fabric = texture2D(clothing, screenUV).r;
+                    if (fabric < 0.15) discard;
+                    diffuseColor.a *= smoothstep(0.15, 0.52, fabric);
+                }
+                vec3 luma = vec3(0.299, 0.587, 0.114);
+                float local = dot(texture2D(lightSample, screenUV).rgb, luma);
+                float nearby = dot(texture2D(lightSample, screenUV, 3.0).rgb, luma);
+                diffuseColor.rgb *= clamp(0.88 + 1.35 * (local - nearby), 0.63, 1.03);`);
+        };
+    }
     const parts = [];
     function tube(sides, rows, panelWidth) {
         const geo = new THREE.BufferGeometry();
@@ -60,8 +136,8 @@ async function createGarment(layer) {
     }
     const rig = topLayer ? rigShirt(THREE, scene, material, layer)
         : layer.id === "dress-slip" ? rigSlip(THREE, scene, material) : null;
-    const fabric = tube(72, 52, 0.24);
-    const arms = [tube(20, 24, 0.06), tube(20, 24, 0.06)];
+    const fabric = topLayer ? null : tube(72, 52, 0.24);
+    const arms = topLayer ? [] : [tube(20, 24, 0.06), tube(20, 24, 0.06)];
     const center = (a, b) => a.clone().lerp(b, 0.5);
     // A smooth radius profile from neckline to hem. The skirt hangs from the
     // hip ring even if the camera only shows the upper half of the dress.
@@ -74,7 +150,7 @@ async function createGarment(layer) {
     }
 
     function draw(ctx, pose, video, body) {
-        if (!pose[11].visible || !pose[12].visible) return false;
+        if (!topLayer && (!pose[11].visible || !pose[12].visible)) return false;
         const { width, height } = ctx.canvas;
         if (renderer.domElement.width !== width || renderer.domElement.height !== height) {
             renderer.setSize(width, height, false);
@@ -84,12 +160,32 @@ async function createGarment(layer) {
             camera.updateProjectionMatrix();
         }
         if (rig && body && rig.fit(body, pose)) {
+            if (lighting) {
+                lighting.getContext("2d").drawImage(video, 0, 0, lighting.width, lighting.height);
+                shade.needsUpdate = true;
+                if (mask) {
+                    try {
+                        mask.update(video);
+                        maskUniform.value = mask.texture;
+                        useMask.value = true;
+                    } catch {
+                        mask.close();
+                        mask = null;
+                        material.userData.matted = false;
+                        maskUniform.value = null;
+                        useMask.value = false;
+                    }
+                }
+            }
             parts.forEach(mesh => { mesh.visible = false; });
             renderer.render(scene, camera);
             ctx.drawImage(renderer.domElement, 0, 0);
             return true;
         }
         rig?.show(false);
+        // A dress approximation has no set-in sleeves. Keep camera pixels
+        // visible until a tracked shirt mesh is ready, including on pose loss.
+        if (topLayer) return false;
         const p = pose.map(v => new Vector3(v.x, v.y, -v.z));
         const shoulder = center(p[11], p[12]);
         const axis = p[11].clone().sub(p[12]);
@@ -104,7 +200,7 @@ async function createGarment(layer) {
         leg.y = clamp(leg.y, span * 0.9, span * 1.55);
         leg.x *= 0.55;
         leg.z *= 0.4;
-        const length = topLayer ? (layer.garment_type === "wool_coat" ? 0.48 : 0.07) : mini ? 0.77 : 1.42;
+        const length = mini ? 0.77 : 1.42;
         function ring(t, angle) {
             const s = Math.sin(angle), c = Math.cos(angle);
             const u = Math.min(t, 1);
@@ -121,7 +217,7 @@ async function createGarment(layer) {
             pos.y += span * (neckline * Math.max(0, 1 - t * 3) + folds * 0.45);
             return pos;
         }
-        fabric((v, angle) => ring((topLayer ? 1.05 : 2) * v, angle));
+        fabric((v, angle) => ring(2 * v, angle));
 
         for (const i of [0, 1]) {
             const sign = i ? -1 : 1;
@@ -138,21 +234,21 @@ async function createGarment(layer) {
                 });
             } else {
                 const elbow = 13 + i, wrist = 15 + i;
-                if (!sleeve || !pose[elbow].visible) {
+                if (!pose[elbow].visible) {
                     arms[i](null);
                     continue;
                 }
                 const top = p[11 + i].clone();
                 top.y -= span * 0.18;
-                const path = [top, top.clone().lerp(p[elbow], Math.min(sleeve, 1))];
-                if (sleeve > 1 && pose[wrist].visible) path.push(p[wrist]);
+                const path = [top, p[elbow]];
+                if (pose[wrist].visible) path.push(p[wrist]);
                 const curve = new THREE.CatmullRomCurve3(path);
                 arms[i]((t, a) => {
                     const tangent = curve.getTangent(t);
                     const across = new Vector3(tangent.y, -tangent.x, 0).normalize();
                     const depth = across.clone().cross(tangent);
                     const cap = 0.25 + 0.75 * Math.sqrt(Math.min(1, t * 8));
-                    const size = span * lerp(0.22, sleeve < 1 ? 0.19 : 0.095, t) * cap;
+                    const size = span * lerp(0.22, 0.095, t) * cap;
                     return curve.getPoint(t).addScaledVector(across, size * Math.sin(a))
                         .addScaledVector(depth, size * Math.cos(a));
                 });
@@ -187,6 +283,9 @@ async function createGarment(layer) {
         close() {
             rig?.close();
             for (const part of parts) part.geometry.dispose();
+            closed = true;
+            mask?.close();
+            shade?.dispose();
             texture.dispose();
             material.dispose();
             renderer.dispose();

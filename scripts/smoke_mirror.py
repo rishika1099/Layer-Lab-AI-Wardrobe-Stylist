@@ -3,6 +3,7 @@
 uv run --no-project --with playwright==1.58.0 python scripts/smoke_mirror.py
 """
 
+import base64
 from pathlib import Path
 
 from playwright.sync_api import expect, sync_playwright
@@ -29,10 +30,16 @@ def smoke():
                 constructor(...args) {
                     super(...args);
                     if (String(args[0]).includes("hmr-worker")) {
+                        this.hmr = true;
                         this.addEventListener("message", ({data}) => {
                             if (data.neutral) window.testTemplate = data;
                         });
                     }
+                }
+                postMessage(data, ...args) {
+                    if (this.hmr && data.init && window.holdFit) {
+                        window.releaseFit = () => super.postMessage(data, ...args);
+                    } else super.postMessage(data, ...args);
                 }
             };
         """)
@@ -69,19 +76,29 @@ def smoke():
                 const ctx = source.getContext("2d");
                 ctx.fillStyle = "#ccc";
                 ctx.fillRect(0, 0, source.width, source.height);
-                ctx.drawImage(img, ...crop, window.shiftX || 0, 0, 765, 1024);
+                if (window.blank) return;
+                if (window.teeView) ctx.drawImage(img, 142, 118, 460, 259, 0, 0, 960, 540);
+                else ctx.drawImage(img, ...crop, window.shiftX || 0, 0, 765, 1024);
+            };
+            window.teeCamera = () => {
+                window.holdFit = window.teeView = true;
+                source.width = 960;
+                source.height = 540;
+                paint();
             };
             setInterval(paint, 80);
             navigator.mediaDevices.getUserMedia = async () => source.captureStream(12);
         }""")
         page.locator("#mirror-open").click()
         save = page.locator("#mirror-save")
-        expect(save).to_be_enabled(timeout=60000)
+        expect(save).to_be_enabled(timeout=180000)
         dialog = page.locator("#mirror")
         expect(page.locator("#mirror-title")).to_contain_text("3D top")
         expect(page.locator("#mesh-state")).to_have_text("Live fit active", timeout=180000)
         check = Path(__file__).with_name("check_shirt.js").read_text()
         print("Shirt geometry in pixels", page.evaluate("() => (" + check + ")(window.testTemplate)"))
+        Path("docs/screenshots/mirror-turn.png").write_bytes(
+            base64.b64decode(page.evaluate("turnSheet").split(",")[1]))
         dialog.screenshot(path="docs/screenshots/live-mirror.png")
         with page.expect_download() as download:
             save.click()
@@ -155,6 +172,29 @@ def smoke():
                 page.evaluate("window.closeView = false")
             dialog.get_by_text("Close").click()
             page.wait_for_function("document.querySelector('#mirror video').srcObject === null")
+        # Hold initialization while pose tracking runs on a close landscape feed.
+        page.evaluate("teeCamera()")
+        page.get_by_role("button", name="Try live: White cotton tee").click()
+        state = page.locator("#mesh-state")
+        expect(state).to_have_attribute("aria-busy", "true", timeout=30000)
+        page.evaluate("""() => {
+            window.pixel = (x, y) => document.querySelector("#mirror canvas")
+                .getContext("2d").getImageData(x, y, 1, 1).data[0];
+        }""")
+        page.wait_for_function("document.querySelector('#mirror canvas').width === 960 && pixel(480,465) > 0")
+        expect(save).to_be_disabled()
+        assert page.evaluate("pixel(480,465)") < 150
+        page.evaluate("releaseFit()")
+        expect(state).to_have_text("Live fit active", timeout=60000)
+        expect(save).to_be_enabled()
+        # White fabric at center, original hair visible in front of the tee.
+        page.wait_for_function("pixel(480,465) > 170 && pixel(567,421) < 100", timeout=30000)
+        dialog.screenshot(path="docs/screenshots/mirror-tee.png")
+        page.evaluate("window.blank = true")
+        expect(state).to_contain_text("Move into view")
+        expect(save).to_be_disabled()
+        dialog.get_by_text("Close").click()
+        page.wait_for_function("document.querySelector('#mirror video').srcObject === null")
         page.evaluate("""() => { navigator.mediaDevices.getUserMedia = async () => {
             throw new DOMException('Denied', 'NotAllowedError');
         }; }""")

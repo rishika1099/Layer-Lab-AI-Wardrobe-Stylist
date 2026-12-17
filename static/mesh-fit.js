@@ -28,7 +28,7 @@ function trackMesh(url, onStatus, upperBody) {
         }
         busy = false;
         if (pending.epoch !== epoch || !tracked) return;
-        if (data.camera[2] <= 0 || !data.vertices.every(Number.isFinite) || !data.joints.every(Number.isFinite)) {
+        if (!data.camera.every(Number.isFinite) || data.camera[2] <= 0.15 || !data.vertices.every(Number.isFinite) || !data.joints.every(Number.isFinite)) {
             latest = null;
             status("waiting");
             return;
@@ -41,7 +41,10 @@ function trackMesh(url, onStatus, upperBody) {
     function update(video, pose) {
         if (!ready) return null;
         const w = video.videoWidth, h = video.videoHeight;
-        const visible = pose && (upperBody ? [11, 12] : [11, 12, 23, 24]).every(i => pose[i].visible);
+        // The far shoulder normally disappears in profile. The reconstructed
+        // mesh still has both joints, so anchor it with the near one.
+        const visible = pose && (upperBody ? pose[11].visible || pose[12].visible
+            : [11, 12, 23, 24].every(i => pose[i].visible));
         if (!visible || (latest && (latest.w !== w || latest.h !== h))) {
             if (tracked) epoch++;
             tracked = false;
@@ -52,6 +55,7 @@ function trackMesh(url, onStatus, upperBody) {
         tracked = true;
         if (!busy) {
             const points = pose.filter(p => p.visible);
+            if (points.length < 2) return null;
             const x = points.map(p => p.x), y = points.map(p => p.y);
             const left = Math.min(...x), top = Math.min(...y);
             const right = Math.max(...x), bottom = Math.max(...y);
@@ -68,7 +72,9 @@ function trackMesh(url, onStatus, upperBody) {
             worker.postMessage({ pixels, cliff: [Math.atan((cx - w / 2) / f),
                 Math.atan((cy - h / 2) / f), size / f] }, [pixels.buffer]);
         }
-        return latest && performance.now() - latest.time < 650 ? latest : null;
+        if (latest && performance.now() - latest.time < 500) return latest;
+        status("waiting");
+        return null;
     }
     return { update, close: () => worker.terminate() };
 }

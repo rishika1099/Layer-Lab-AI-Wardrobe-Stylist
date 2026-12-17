@@ -95,9 +95,17 @@ the mirrored view as a PNG. Close the dialog or press Escape to stop the camera.
 Tops, jackets and the black satin slip dress automatically start **Enhanced 3D fit**. The camera stays live
 during the first model download (about 89 MiB plus ONNX Runtime). The browser caches the
 models when possible. Once **Live fit active** appears, a worker estimates a new mesh from
-one camera frame at a time while MediaPipe tracks movement between estimates. Turn off
-the checkbox for the lighter preview. The lighter mode also runs during tracking loss or
-if the download fails. Other dresses use the lighter mode.
+one camera frame at a time while MediaPipe tracks movement between estimates. Tops
+stay hidden until a valid fit is available, including after tracking loss. Turn off
+the checkbox to see the camera without the top. Dresses keep a lighter preview.
+
+For a close-up AR preview, try **White cotton tee** over a plain tee with a similar cut.
+The renderer transfers light and shadow from the video onto the 3D fabric. For T-shirts,
+a local MediaPipe clothing mask follows the visible collar and sleeves and keeps hair
+and hands in front. If segmentation is unavailable, the 3D mesh still works. The mirror
+cannot erase clothing that extends beyond the mesh or reconstruct hidden areas.
+
+![White tee in a landscape camera simulation with the demo photo](docs/screenshots/mirror-tee.png)
 
 For layered outfits the mirror starts with the outermost top. Use the dropdown to switch
 between pieces. The shirt template follows the InstantHMR surface, including the sleeves,
@@ -105,6 +113,14 @@ with local contact constraints and stretch and bend constraints adapted from
 [Matthias Müller's cloth example](https://github.com/matthias-research/pages/blob/master/tenMinutePhysics/14-cloth.html).
 The shirt uses the central fabric from the garment photo. Open jackets, complex patterns
 and loose silhouettes are approximate. Fast movement can briefly misalign the cuffs.
+
+During a turn, the renderer rotates the fitted top using shoulder depth. A single
+visible shoulder can anchor a profile view. The back panel uses a side strip from
+the garment photo, so rear details are inferred. The sequence below uses simulated
+poses to check the mesh through a full turn. Camera tracking may lose the pose
+during fast turns or occlusion.
+
+![Breton top from the front, side, back, opposite side and front](docs/screenshots/mirror-turn.png)
 
 ![Breton shirt on a cropped sample camera feed](docs/screenshots/mirror-shirt.png)
 

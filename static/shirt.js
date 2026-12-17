@@ -126,6 +126,7 @@ function panelSmoother(count, cloth) {
 function shirtPattern(T, frame, layer) {
     const { neutral, restJoints, faces } = frame;
     const sleeves = sleeveLength(layer.garment_type);
+    const shortSleeves = sleeves > 0 && sleeves < 1;
     const coat = ["down_parka", "wool_coat"].includes(layer.garment_type);
     const hem = coat ? -0.75 : layer.id === "croptop-black" ? -1.12 : -0.91;
     const points = [], map = new Map(), uv = [], skin = [], cloth = [], rest = [];
@@ -141,9 +142,12 @@ function shirtPattern(T, frame, layer) {
         const b = p.clone().sub(elbow).dot(lower) / lower.lengthSq();
         const arm = x > 0.19 && x > 0.17 + Math.max(0, y + 1.33) * 0.32;
         const along = arm ? Math.max(0, T.MathUtils.lerp(a, 1 + b, T.MathUtils.smoothstep(a, 0.75, 1.25))) : 0;
-        const neck = -1.49 + Math.max(0, 1 - (x / 0.095) ** 2) * (v.z < 0 ? 0.067 : 0.032);
+        const neck = -1.49 + Math.max(0, 1 - (x / 0.095) ** 2) * (v.z < 0 ? (shortSleeves ? 0.005 : 0.067) : 0.032);
         const inside = y >= neck && (arm ? sleeves > 0 && along <= sleeves : y <= hem);
-        const point = { id, v, inside, arm, along, side: v.x > 0 ? 0 : 1 };
+        const shoulderEase = shortSleeves
+            ? T.MathUtils.smoothstep(x, 0.105, 0.235) * (1 - T.MathUtils.smoothstep(along, 0.50, 0.75))
+            : 0;
+        const point = { id, v, inside, arm, along, shoulderEase, side: v.x > 0 ? 0 : 1 };
         map.set(id, points.length);
         points.push(point);
         rest.push(v.x, v.y, v.z);
@@ -170,7 +174,14 @@ function shirtPattern(T, frame, layer) {
     const hands = new T.BufferGeometry();
     hands.setIndex(skin);
     hands.setAttribute("position", new T.BufferAttribute(new Float32Array(rest), 3));
+    // Identify the rear panel in the neutral pose so its fabric travels
+    // with the mesh through a turn. Avoid copying front graphics onto it.
+    geo.computeVertexNormals();
+    const rear = points.map((p, i) => p.arm ? 0 :
+        T.MathUtils.smoothstep(geo.attributes.normal.getZ(i), -0.1, 0.55));
     const smooth = panelSmoother(points.length, cloth);
+    smooth(rear, 1, 4);
+    geo.setAttribute("rear", new T.Float32BufferAttribute(rear, 1));
     smooth(geo.attributes.uv.array, 2, 5);
     return { geo, hands, points, smooth, solve: shirtCloth(coords.array, cloth), target: new Float32Array(rest.length) };
 }
@@ -204,20 +215,42 @@ function rigShirt(T, scene, material, layer) {
             geo.computeVertexNormals();
             const normals = geo.attributes.normal.array;
             pattern.smooth(normals, 3, 5);
-            for (let i = 0; i < target.length; i++) target[i] = coords.array[i] + clearance * normals[i];
+            for (let i = 0; i < target.length; i++) {
+                const point = points[Math.floor(i / 3)];
+                const ease = clearance + point.shoulderEase * 0.051;
+                target[i] = coords.array[i] + ease * normals[i];
+            }
             solved = solve(target, normals, clearance, performance.now()).slice();
             pattern.smooth(solved, 3, 6);
         }
         // Correct inference lag per joint, including during turns when the
         // screen-space shoulder span alone is a poor estimate of size.
+        // Rotate the whole solved surface around the shoulder midpoint
+        // before correcting joints. Otherwise a stale front estimate can
+        // fold inside out when left and right swap on screen.
+        const pivotX = (joints[15] + joints[18]) / 2;
+        const pivotZ = (joints[17] + joints[20]) / 2;
+        const dxPose = pose[11].x - pose[12].x, dzPose = pose[11].z - pose[12].z;
+        let yaw = 0;
+        const profile = Math.abs(dzPose) > 2 * Math.abs(dxPose);
+        if ((profile || (pose[11].visible && pose[12].visible)) && Math.hypot(dxPose, dzPose) > 15) {
+            const delta = Math.atan2(dzPose, dxPose) - Math.atan2(joints[17] - joints[20], joints[15] - joints[18]);
+            // Keep the reconstruction for small depth disagreements to limit jitter.
+            yaw = Math.atan2(Math.sin(delta), Math.cos(delta));
+            yaw *= T.MathUtils.smoothstep(Math.abs(yaw), 0.12, 0.55);
+        }
+        const c = Math.cos(yaw), s = Math.sin(yaw);
+        const turnX = (p, j) => pivotX + c*(p[j]-pivotX) - s*(p[j+2]-pivotZ);
+        const turnZ = (p, j) => pivotZ + s*(p[j]-pivotX) + c*(p[j+2]-pivotZ);
         const offsets = [];
         for (const [mhr, mp] of [[5,11],[6,12],[7,13],[8,14],[62,15],[41,16],[9,23],[10,24]]) {
-            const j = mhr * 3, k = f / (camera[2] + joints[j+2]);
-            const dx = pose[mp].x - w/2 - k * (joints[j]+camera[0]);
+            const j = mhr * 3, k = f / Math.max(0.1, camera[2] + turnZ(joints, j));
+            const dx = pose[mp].x - w/2 - k * (turnX(joints, j)+camera[0]);
             const dy = pose[mp].y - h/2 - k * (joints[j+1]+camera[1]);
             offsets.push(new T.Vector2(dx, dy));
         }
-        const center = offsets[0].clone().lerp(offsets[1], 0.5);
+        const center = !pose[11].visible ? offsets[1].clone() : !pose[12].visible ? offsets[0].clone()
+            : offsets[0].clone().lerp(offsets[1], 0.5);
         for (const [i, key] of [11,12,13,14,15,16,23,24].entries()) {
             if (!pose[key].visible) offsets[i].copy(center);
         }
@@ -234,12 +267,20 @@ function rigShirt(T, scene, material, layer) {
                 correction.lerp(opposite, 0.5 * (1 - Math.min(Math.abs(v.x) / 0.18, 1)));
             }
             const i = k * 3, j = id * 3;
-            const scale = f / Math.max(0.1, camera[2] + solved[i+2]);
-            coords.setXYZ(k, w/2 + correction.x + scale*(solved[i]+camera[0]),
-                -h/2 - correction.y - scale*(solved[i+1]+camera[1]), -solved[i+2]*f/camera[2]);
-            const skin = f / Math.max(0.1, camera[2] + vertices[j+2]);
-            hands.attributes.position.setXYZ(k, w/2 + correction.x + skin*(vertices[j]+camera[0]),
-                -h/2 - correction.y - skin*(vertices[j+1]+camera[1]), -vertices[j+2]*f/camera[2]);
+            const clothZ = turnZ(solved, i), skinZ = turnZ(vertices, j);
+            const scale = f / Math.max(0.1, camera[2] + clothZ);
+            // Leave a little overlap for the video matte at the collar and cuffs.
+            if (layer.garment_type === "t_shirt" && material.userData.matted) {
+                const neck = (1 - T.MathUtils.smoothstep(Math.abs(v.x), 0.055, 0.14))
+                    * (1 - T.MathUtils.smoothstep(v.y, -1.47, -1.36));
+                correction.y -= scale * 0.025 * neck;
+                if (arm) correction.x += Math.sign(v.x) * scale * 0.02 * Math.min(1, along * 2);
+            }
+            coords.setXYZ(k, w/2 + correction.x + scale*(turnX(solved, i)+camera[0]),
+                -h/2 - correction.y - scale*(solved[i+1]+camera[1]), -clothZ*f/camera[2]);
+            const skin = f / Math.max(0.1, camera[2] + skinZ);
+            hands.attributes.position.setXYZ(k, w/2 + correction.x + skin*(turnX(vertices, j)+camera[0]),
+                -h/2 - correction.y - skin*(vertices[j+1]+camera[1]), -skinZ*f/camera[2]);
         }
         coords.needsUpdate = hands.attributes.position.needsUpdate = true;
         geo.computeVertexNormals();
