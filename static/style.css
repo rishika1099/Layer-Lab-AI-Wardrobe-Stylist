@@ -1277,13 +1277,7 @@ body.in-setup #composer { display: none; }
 }
 #mesh-state { display: block; color: var(--muted); font-size: 12px; margin-left: 20px; }
 
-.live-try {
-    position: absolute; left: 50%; transform: translateX(-50%); top: calc(100cqw - 65px);
-    padding: 6px 10px; border-radius: 18px; border: 1px solid #fff8;
-    background: #0e1a2be6; color: white; white-space: nowrap; cursor: pointer;
-    font: 600 12px/1 var(--text);
-}
-.live-try:hover { background: var(--accent); color: var(--accent-ink); }
+.outfit-live { display: block; margin: 0 auto 16px; cursor: pointer; }
 
 #mirror-tops select {
     max-width: 100%; padding: 6px 10px; border-radius: 8px;

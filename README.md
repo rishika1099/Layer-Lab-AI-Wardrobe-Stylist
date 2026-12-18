@@ -87,8 +87,8 @@ metal, and adds a bag and belt. The last line comes from About you.
 
 ### Live mirror
 
-Tap **Try live** on the Breton striped long-sleeve or another top or dress in the closet.
-Allow camera access. You can also choose an outfit in **Your layers** and select **Live mirror**.
+Choose an outfit in **Your layers**, then select **Try live** below the outfit choices.
+Allow camera access. To preview a different outfit, close the mirror and select another option.
 Use HTTPS or localhost. Step back until all the pieces appear. **Save snapshot** downloads
 the mirrored view as a PNG. Close the dialog or press Escape to stop the camera.
 
@@ -164,7 +164,12 @@ those cutouts in your session. The 50 demo cutouts were generated offline with
     dress for a named place.
   - Jewelry, bags and belts (`tools/accessorize.py`): 12 new demo pieces and photos, and every
     outfit finished to suit the occasion.
-  - Live mirror with InstantHMR camera fitting, 3D dresses, local camera tracking, garment cutouts, snapshots and browser tests.
+  - Built **Live mirror** with on-device MediaPipe tracking, InstantHMR fitting, 3D tops and
+    dresses, garment cutouts and local snapshots. Added moving sleeves, fabric shading and
+    an estimated back panel so shirts follow turns.
+  - Moved **Try live** below the outfit choices in **Your layers** to keep closet photos clear.
+    The mirror opens with the selected outfit. Added browser tests for outfit switching,
+    tracking loss and a simulated full turn.
   - Your photo's background swapped for plain white before try-on.
   - **See it on me** on every product card: try a piece on before buying, in a whole outfit
     built around what it goes with (`try_on_outfit` with `product_ids`), so the preview never

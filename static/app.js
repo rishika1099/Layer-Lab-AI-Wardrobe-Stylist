@@ -476,15 +476,6 @@ function closetCell(item, selectedIds) {
         rm.addEventListener("click", () => removeItem(item, cell));
         cell.appendChild(rm);
     }
-    if ((item.slot === "one_piece" || isShirt(item)) && item.cutout_url) {
-        const live = document.createElement("button");
-        live.type = "button";
-        live.className = "live-try";
-        live.textContent = "Try live";
-        live.setAttribute("aria-label", `Try live: ${item.name}`);
-        live.addEventListener("click", () => openMirror([item]));
-        cell.appendChild(live);
-    }
     return cell;
 }
 
@@ -780,6 +771,16 @@ function renderOptionDetail(entry, section, animate) {
         ${option.take_off_indoors.length ? `<p class="takeoff">Take off indoors: <b>${option.take_off_indoors.map(escapeHtml).join(", ")}</b></p>` : ""}
         ${option.notes.length ? `<ul class="notes">${option.notes.map((n) => `<li>${escapeHtml(n)}</li>`).join("")}</ul>` : ""}`;
 
+    const pieces = option.items.map(piece => byId[piece.id]).filter(item => item?.cutout_url);
+    if (pieces.length) {
+        const live = document.createElement("button");
+        live.type = "button";
+        live.className = "ghost outfit-live";
+        live.textContent = "Try live";
+        live.setAttribute("aria-haspopup", "dialog");
+        live.addEventListener("click", () => openMirror(pieces));
+        detail.prepend(live);
+    }
     attachTurn(detail.querySelector(".l3d"));
 
     if (animate && A) {
@@ -1424,7 +1425,6 @@ function renderMe() {
     $("#me-clear").hidden = !personPhotoId;
     $("#me-sample").hidden = !!personPhotoId;
     const hasOutfit = outfitEntries.size > 0;
-    $("#mirror-open").hidden = !hasOutfit;
     $("#me-try").hidden = !(personPhotoId && hasOutfit);
     $("#me-note").textContent = !personPhotoId
         ? "Add a full-body photo, facing the camera, to see outfits on you. It is sent to Google's image model, which swaps the background for plain white and makes the previews; it's kept only for this session."
@@ -1450,14 +1450,6 @@ function meTryEntry() {
     const pool = mine.length ? mine : entries;
     return pool.slice().sort((a, b) => a.day.localeCompare(b.day))[0];
 }
-
-$("#mirror-open").addEventListener("click", () => {
-    const visible = [...outfitEntries.values()].filter(e => e.forWhom === activePerson);
-    const entry = visible.find(e => e.key === focusedEntryKey) || visible[0];
-    if (!entry) return;
-    const option = entry.outfit.options[entry.optionIndex];
-    openMirror(option.items.map(piece => closetItems.find(item => item.id === piece.id)).filter(Boolean));
-});
 
 $("#me-try").addEventListener("click", () => {
     const entry = meTryEntry();

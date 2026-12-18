@@ -46,19 +46,38 @@ def smoke():
         page.on("requestfailed", lambda r: print(r.url, r.failure))
         page.goto(URL, wait_until="domcontentloaded")
         page.wait_for_function("typeof closetItems !== 'undefined' && closetItems.length > 0")
-        # Seed a known outfit without making a live agent call.
+        live = page.get_by_role("button", name="Try live", exact=True)
+        expect(live).to_have_count(0)
+        expect(page.locator("#closet").get_by_role("button", name="Try live")).to_have_count(0)
+        # Exercise the selected outfit, including changes within the carousel.
         page.evaluate("""() => {
-            const items = ["tee-breton", "jeans-indigo", "sneakers-white"].map(
-                id => closetItems.find(item => item.id === id));
-            const option = {items, notes: [], take_off_indoors: [], outdoor_clo: 1, indoor_clo: 1};
+            const options = [
+                ["tee-breton", "jeans-indigo", "sneakers-white"],
+                ["tee-breton", "jeans-indigo"],
+                ["dress-slip"],
+                ["tee-white", "jeans-indigo"],
+                ["dress-slip", "sneakers-white"],
+                ["dress-knit", "sneakers-white"],
+                ["dress-burgundy", "sneakers-white"]
+            ].map(ids => ({
+                items: ids.map(id => closetItems.find(item => item.id === id)),
+                notes: [], take_off_indoors: [], outdoor_clo: 1, indoor_clo: 1
+            }));
             outfitEntries.set("test", {key:"test", day:"today", forWhom:"me", optionIndex:0,
-                outfit:{options:[option], targets:{}, skipped_in_laundry:[]}});
+                outfit:{options, targets:{}, skipped_in_laundry:[]}});
             renderOutfit();
         }""")
+        expect(live).to_have_count(1)
+        expect(page.locator("#outfit .option-detail .outfit-live")).to_be_visible()
+
+        def choose(index):
+            page.locator("#outfit .fc-card").nth(index).click()
+            live.click()
+
         writes = []
         page.context.on("request", lambda r: writes.append(r.url) if r.method != "GET" else None)
         # Chromium's test pattern has no pose. Exercise it first, then stream the demo photo.
-        page.locator("#mirror-open").click()
+        live.click()
         expect(page.locator("#mirror canvas")).to_be_visible(timeout=60000)
         expect(page.locator("#mirror-save")).to_be_disabled()
         camera = page.evaluate_handle("document.querySelector('#mirror video').srcObject.getVideoTracks()[0]")
@@ -89,7 +108,7 @@ def smoke():
             setInterval(paint, 80);
             navigator.mediaDevices.getUserMedia = async () => source.captureStream(12);
         }""")
-        page.locator("#mirror-open").click()
+        live.click()
         save = page.locator("#mirror-save")
         expect(save).to_be_enabled(timeout=180000)
         dialog = page.locator("#mirror")
@@ -106,7 +125,7 @@ def smoke():
         track = page.evaluate_handle("document.querySelector('#mirror video').srcObject.getVideoTracks()[0]")
         page.keyboard.press("Escape")
         page.wait_for_function("track => track.readyState === 'ended'", arg=track)
-        page.get_by_role("button", name="Try live: Breton striped long-sleeve").click()
+        choose(1)
         expect(page.locator("#mesh-state")).to_have_text("Live fit active", timeout=60000)
         page.evaluate("window.closeView = true")
         # A strip outside the full view should now contain the dark stripes.
@@ -130,9 +149,9 @@ def smoke():
         page.evaluate("window.closeView = false")
         dialog.get_by_text("Close").click()
         page.wait_for_function("document.querySelector('#mirror video').srcObject === null")
-        # Use the closet button and a moving camera source. At this height the
+        # Select the dress and use a moving camera source. At this height the
         # sample background is grey and the flared hem is dark.
-        page.get_by_role("button", name="Try live: Black satin slip dress").click()
+        choose(2)
         expect(save).to_be_enabled(timeout=30000)
         expect(page.locator("#mesh-state")).to_have_text("Live fit active", timeout=180000)
         page.evaluate("""() => {
@@ -150,12 +169,8 @@ def smoke():
         page.wait_for_function("hem() > 125", timeout=5000)
         dialog.get_by_text("Close").click()
         page.wait_for_function("document.querySelector('#mirror video').srcObject === null")
-        for style in ("slip", "knit", "burgundy"):
-            page.evaluate("""style => {
-                const dress = closetItems.find(item => item.id === "dress-" + style);
-                const shoes = closetItems.find(item => item.id === "sneakers-white");
-                openMirror([dress, shoes]);
-            }""", style)
+        for index, style in enumerate(("slip", "knit", "burgundy"), start=4):
+            choose(index)
             expect(page.locator("#mirror-title")).to_contain_text("3D dress", timeout=30000)
             page.locator("#mirror-solo input").check()
             expect(save).to_be_enabled(timeout=30000)
@@ -174,7 +189,7 @@ def smoke():
             page.wait_for_function("document.querySelector('#mirror video').srcObject === null")
         # Hold initialization while pose tracking runs on a close landscape feed.
         page.evaluate("teeCamera()")
-        page.get_by_role("button", name="Try live: White cotton tee").click()
+        choose(3)
         state = page.locator("#mesh-state")
         expect(state).to_have_attribute("aria-busy", "true", timeout=30000)
         page.evaluate("""() => {
@@ -198,7 +213,7 @@ def smoke():
         page.evaluate("""() => { navigator.mediaDevices.getUserMedia = async () => {
             throw new DOMException('Denied', 'NotAllowedError');
         }; }""")
-        page.locator("#mirror-open").click()
+        live.click()
         expect(page.locator("#mirror-status")).to_contain_text("Camera access is off")
         expect(save).to_be_disabled()
         assert not writes, writes
